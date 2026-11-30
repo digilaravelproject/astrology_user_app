@@ -22,6 +22,7 @@ import '../../../../core/services/network/response_model.dart';
 import '../../../../core/utils/custom_snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:astro_user/core/services/websocket/websocket_state.dart';
+import 'package:astro_user/core/utils/logger.dart';
 
 class AstrologerController extends GetxController {
   final GetAstrologersUseCase _getAstrologersUseCase;
@@ -123,6 +124,11 @@ class AstrologerController extends GetxController {
     _setupAvailabilityListener();
   }
 
+  bool _parseBool(dynamic val) {
+    if (val == null) return false;
+    return val == true || val == 1 || val.toString() == '1' || val.toString().toLowerCase() == 'true';
+  }
+
   void _setupAvailabilityListener() {
     WebSocketState.astrologerAvailabilityEvent.stream.listen((eventData) {
       try {
@@ -130,11 +136,11 @@ class AstrologerController extends GetxController {
         final int userId = int.tryParse(eventData['user_id']?.toString() ?? '') ?? 0;
         if (astrologerId <= 0 && userId <= 0) return;
 
-        final bool isBusy = parseBool(eventData['is_busy']) ||
+        final bool isBusy = _parseBool(eventData['is_busy']) ||
             eventData['availability_status']?.toString().toLowerCase() == 'engaged' ||
             eventData['availability_status']?.toString().toLowerCase() == 'busy';
 
-        final bool isOnline = isBusy || parseBool(eventData['is_online']) ||
+        final bool isOnline = isBusy || _parseBool(eventData['is_online']) ||
             eventData['availability_status']?.toString().toLowerCase() == 'online' ||
             eventData['status']?.toString().toLowerCase() == 'online';
 
@@ -143,16 +149,16 @@ class AstrologerController extends GetxController {
             (isBusy ? 'Engaged' : (isOnline ? 'Online' : 'Offline'));
 
         final bool? isChatEnabled = eventData.containsKey('is_chat_enabled')
-            ? parseBool(eventData['is_chat_enabled'])
-            : (eventData.containsKey('chat_enabled') ? parseBool(eventData['chat_enabled']) : null);
+            ? _parseBool(eventData['is_chat_enabled'])
+            : (eventData.containsKey('chat_enabled') ? _parseBool(eventData['chat_enabled']) : null);
 
         final bool? isCallEnabled = eventData.containsKey('is_call_enabled')
-            ? parseBool(eventData['is_call_enabled'])
-            : (eventData.containsKey('call_enabled') ? parseBool(eventData['call_enabled']) : null);
+            ? _parseBool(eventData['is_call_enabled'])
+            : (eventData.containsKey('call_enabled') ? _parseBool(eventData['call_enabled']) : null);
 
         final bool? isVideoCallEnabled = eventData.containsKey('is_video_call_enabled')
-            ? parseBool(eventData['is_video_call_enabled'])
-            : (eventData.containsKey('video_call_enabled') ? parseBool(eventData['video_call_enabled']) : null);
+            ? _parseBool(eventData['is_video_call_enabled'])
+            : (eventData.containsKey('video_call_enabled') ? _parseBool(eventData['video_call_enabled']) : null);
 
         updateAstrologerAvailability(
           astrologerId: astrologerId,
