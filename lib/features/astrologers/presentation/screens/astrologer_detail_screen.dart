@@ -265,9 +265,12 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
             ),
       bottomNavigationBar: Obx(() {
         final currentAstro = _controller.selectedAstrologer.value ?? _astrologer;
+        final bool isActuallyBusy = (currentAstro?.isBusy ?? false) ||
+                                    (currentAstro?.availabilityStatus.toLowerCase() == 'engaged') ||
+                                    (currentAstro?.availabilityStatus.toLowerCase() == 'busy');
         final bool showBottomBar = (currentAstro?.isBlocked == true) ||
                                    (currentAstro?.isAvailableOnline ?? false) ||
-                                   (currentAstro?.isBusy ?? false);
+                                   isActuallyBusy;
         return showBottomBar ? _buildBottomActions(context, astro: currentAstro) : const SizedBox.shrink();
       }),
 

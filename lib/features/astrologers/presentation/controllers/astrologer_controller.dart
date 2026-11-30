@@ -125,33 +125,48 @@ class AstrologerController extends GetxController {
 
   void _setupAvailabilityListener() {
     WebSocketState.astrologerAvailabilityEvent.stream.listen((eventData) {
-      final int? astrologerId = eventData['astrologer_id'] ?? eventData['id'];
-      if (astrologerId == null) return;
+      try {
+        final int astrologerId = int.tryParse(eventData['astrologer_id']?.toString() ?? eventData['id']?.toString() ?? '') ?? 0;
+        final int userId = int.tryParse(eventData['user_id']?.toString() ?? '') ?? 0;
+        if (astrologerId <= 0 && userId <= 0) return;
 
-      final bool isOnline = eventData['is_online'] ?? eventData['status'] == 'Online';
-      final bool isBusy = eventData['is_busy'] ?? false;
-      final bool isChatEnabled = eventData['is_chat_enabled'] ?? eventData['chat_enabled'] ?? false;
-      final bool isCallEnabled = eventData['is_call_enabled'] ?? eventData['call_enabled'] ?? false;
-      final bool isVideoCallEnabled = eventData['is_video_call_enabled'] ?? eventData['video_call_enabled'] ?? false;
-      
-      void updateList(RxList<AstrologerModel> list) {
-        final int index = list.indexWhere((a) => a.id == astrologerId);
-        if (index != -1) {
-          final astrologer = list[index];
-          list[index] = astrologer.copyWith(
-            isOnline: isOnline,
-            isBusy: isBusy,
-            isChatEnabled: isChatEnabled,
-            isCallEnabled: isCallEnabled,
-            isVideoCallEnabled: isVideoCallEnabled,
-          );
-        }
+        final bool isBusy = parseBool(eventData['is_busy']) ||
+            eventData['availability_status']?.toString().toLowerCase() == 'engaged' ||
+            eventData['availability_status']?.toString().toLowerCase() == 'busy';
+
+        final bool isOnline = isBusy || parseBool(eventData['is_online']) ||
+            eventData['availability_status']?.toString().toLowerCase() == 'online' ||
+            eventData['status']?.toString().toLowerCase() == 'online';
+
+        final String availabilityStatus = eventData['availability_status']?.toString() ??
+            eventData['status']?.toString() ??
+            (isBusy ? 'Engaged' : (isOnline ? 'Online' : 'Offline'));
+
+        final bool? isChatEnabled = eventData.containsKey('is_chat_enabled')
+            ? parseBool(eventData['is_chat_enabled'])
+            : (eventData.containsKey('chat_enabled') ? parseBool(eventData['chat_enabled']) : null);
+
+        final bool? isCallEnabled = eventData.containsKey('is_call_enabled')
+            ? parseBool(eventData['is_call_enabled'])
+            : (eventData.containsKey('call_enabled') ? parseBool(eventData['call_enabled']) : null);
+
+        final bool? isVideoCallEnabled = eventData.containsKey('is_video_call_enabled')
+            ? parseBool(eventData['is_video_call_enabled'])
+            : (eventData.containsKey('video_call_enabled') ? parseBool(eventData['video_call_enabled']) : null);
+
+        updateAstrologerAvailability(
+          astrologerId: astrologerId,
+          userId: userId > 0 ? userId : null,
+          isOnline: isOnline,
+          isBusy: isBusy,
+          availabilityStatus: availabilityStatus,
+          isChatEnabled: isChatEnabled,
+          isCallEnabled: isCallEnabled,
+          isVideoCallEnabled: isVideoCallEnabled,
+        );
+      } catch (e) {
+        Logger.e('AstrologerController: Error in _setupAvailabilityListener -> $e');
       }
-
-      updateList(astrologers);
-      updateList(filteredAstrologers);
-      updateList(topAstrologers);
-      updateList(searchResults);
     });
   }
 
@@ -588,7 +603,9 @@ class AstrologerController extends GetxController {
           availabilityStatus: availabilityStatus,
           isChatEnabled: isChatEnabled ?? current.isChatEnabled,
           isCallEnabled: isCallEnabled ?? current.isCallEnabled,
+          isVideoCallEnabled: isVideoCallEnabled ?? current.isVideoCallEnabled,
         );
+        list.refresh();
       }
     }
 
@@ -606,7 +623,9 @@ class AstrologerController extends GetxController {
         availabilityStatus: availabilityStatus,
         isChatEnabled: isChatEnabled ?? selectedAstrologer.value!.isChatEnabled,
         isCallEnabled: isCallEnabled ?? selectedAstrologer.value!.isCallEnabled,
+        isVideoCallEnabled: isVideoCallEnabled ?? selectedAstrologer.value!.isVideoCallEnabled,
       );
+      selectedAstrologer.refresh();
     }
   }
 }

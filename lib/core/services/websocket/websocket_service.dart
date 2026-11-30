@@ -414,6 +414,7 @@ class WebSocketService extends GetxService with WidgetsBindingObserver {
       if (_userId != null) AppUrls.privateUserChannel(_userId!),
       if (_userId != null) AppUrls.presenceRoomChannel,
       'astrologers',
+      'astrologer-availability',
       'live-sessions',
       ..._subscribedChannels,
     };
