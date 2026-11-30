@@ -263,11 +263,13 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
                 ),
               ],
             ),
-      bottomNavigationBar: (_astrologer?.isBlocked == true || (_astrologer?.isAvailableOnline ?? false))
-          ? _buildBottomActions(context)
-          : null,
-
-     // bottomNavigationBar: _buildBottomActions(context),
+      bottomNavigationBar: Obx(() {
+        final currentAstro = _controller.selectedAstrologer.value ?? _astrologer;
+        final bool showBottomBar = (currentAstro?.isBlocked == true) ||
+                                   (currentAstro?.isAvailableOnline ?? false) ||
+                                   (currentAstro?.isBusy ?? false);
+        return showBottomBar ? _buildBottomActions(context, astro: currentAstro) : const SizedBox.shrink();
+      }),
 
         ),
       ],
@@ -1282,8 +1284,9 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
     });
   }
 
-  Widget _buildBottomActions(BuildContext context) {
-    if (_astrologer?.isBlocked == true) {
+  Widget _buildBottomActions(BuildContext context, {AstrologerModel? astro}) {
+    final effectiveAstro = astro ?? _astrologer;
+    if (effectiveAstro?.isBlocked == true) {
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -1341,20 +1344,20 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_astrologer?.isAvailableOnline == true) ...[
+          if (effectiveAstro?.isAvailableOnline == true) ...[
             CustomButton(
-              text: _astrologer?.packageSessionText ?? 'Session (1 hr) @ ₹500',
+              text: effectiveAstro?.packageSessionText ?? 'Session (1 hr) @ ₹500',
               icon: Icons.timer,
               fontSize: 14,
               height: 48,
               width: double.infinity,
               borderRadius: 12,
-              backgroundColor: (_astrologer?.isPurchase == true ? Colors.green : Colors.orange),
+              backgroundColor: (effectiveAstro?.isPurchase == true ? Colors.green : Colors.orange),
               textColor: Colors.white,
-              borderColor: (_astrologer?.isPurchase == true ? Colors.green : Colors.orange),
+              borderColor: (effectiveAstro?.isPurchase == true ? Colors.green : Colors.orange),
               onTap: () {
-                if (_astrologer != null) {
-                  SessionBottomSheetHelper.show(context, _astrologer!);
+                if (effectiveAstro != null) {
+                  SessionBottomSheetHelper.show(context, effectiveAstro);
                 }
               },
             ),
@@ -1362,10 +1365,10 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
           ],
           Row(
             children: [
-              if (_astrologer != null)
+              if (effectiveAstro != null)
                 Expanded(
                   child: AstrologerActionButtons(
-                    astro: _astrologer!,
+                    astro: effectiveAstro,
                     isDetailStyle: true,
                     showChat: true,
                     showCall: true,

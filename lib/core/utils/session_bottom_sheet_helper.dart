@@ -205,7 +205,7 @@ class SessionBottomSheetHelper {
                   final bool hasChat = currentAstro.isChatEnabled == true;
                   final bool hasCall = currentAstro.isCallEnabled == true;
                   final bool isActuallyBusy = currentAstro.isBusy || 
-                                              currentAstro.availabilityStatus.toLowerCase() == 'd' ||
+                                              currentAstro.availabilityStatus.toLowerCase() == 'engaged' ||
                                               currentAstro.availabilityStatus.toLowerCase() == 'busy';
                   final bool isActuallyOffline = !currentAstro.isOnline || (!hasChat && !hasCall);
 
