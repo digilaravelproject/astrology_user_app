@@ -1,10 +1,12 @@
 import 'package:astro_user/core/utils/custom_snackbar.dart';
 import 'dart:async';
 import 'dart:ui';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+import 'package:astro_user/core/services/webrtc/native_audio_router.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:astro_user/core/theme/app_colors.dart';
@@ -340,6 +342,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       } catch (e) {
         debugPrint('[LIVE] Error disconnecting room: $e');
       }
+    }
+    if (Platform.isAndroid) {
+      await NativeAudioRouter.resetAudioRoute();
     }
     
     if (mounted) {
