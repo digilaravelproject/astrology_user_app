@@ -42,10 +42,7 @@ class WebRTCService {
   };
 
   final Map<String, dynamic> _constraints = {
-    'mandatory': {
-      'OfferToReceiveAudio': true,
-      'OfferToReceiveVideo': false,
-    },
+    'mandatory': {'OfferToReceiveAudio': true, 'OfferToReceiveVideo': false},
     'optional': [],
   };
 
@@ -56,11 +53,13 @@ class WebRTCService {
         'audio': {
           'echoCancellation': true,
           'noiseSuppression': true,
-          'autoGainControl': false, // Hardware DSP handles mic gain; software AGC disabled to prevent OEM collisions
+          'autoGainControl':
+              false, // Hardware DSP handles mic gain; software AGC disabled to prevent OEM collisions
           'mandatory': {
             'googEchoCancellation': true, // Speaker acoustic echo cancellation
             'googAutoGainControl': false, // Disable software AGC
-            'googAutoGainControl2': false, // Disable AGC2 to prevent clipping & metallic comb-filtering on Xiaomi/Redmi
+            'googAutoGainControl2':
+                false, // Disable AGC2 to prevent clipping & metallic comb-filtering on Xiaomi/Redmi
             'googNoiseSuppression': true, // Background noise suppression
             'googHighpassFilter': true, // Removes low frequency rumble
             'googTypingNoiseDetection': false,
@@ -74,11 +73,13 @@ class WebRTCService {
 
       localStream!.getAudioTracks().forEach((track) {
         track.onMute = () {
-          Logger.w('WebRTCService: Local audio track MUTED by system/OS! Auto-recovering...');
+          Logger.w(
+            'WebRTCService: Local audio track MUTED by system/OS! Auto-recovering...',
+          );
           _recoverFromSystemMute(track);
         };
       });
-      
+
       // Apply current mute and configure single clean audio route (earpiece default if false)
       toggleMute(currentMuteState);
       await initAudioSession();
@@ -98,7 +99,9 @@ class WebRTCService {
   set activeSessionId(int? id) {
     _activeSessionId = id;
     if (id != null && id > 0 && _queuedIceCandidates.isNotEmpty) {
-      Logger.d('WebRTCService: Flushing ${_queuedIceCandidates.length} queued ICE candidates for session $id.');
+      Logger.d(
+        'WebRTCService: Flushing ${_queuedIceCandidates.length} queued ICE candidates for session $id.',
+      );
       for (var candidate in _queuedIceCandidates) {
         _sendIceCandidate(id, candidate);
       }
@@ -111,7 +114,7 @@ class WebRTCService {
     if (cleanSdp.startsWith('"') && cleanSdp.endsWith('"')) {
       cleanSdp = cleanSdp.substring(1, cleanSdp.length - 1);
     }
-    
+
     // Convert all escaped newlines to standard LF
     cleanSdp = cleanSdp
         .replaceAll('\\r\\n', '\n')
@@ -123,21 +126,30 @@ class WebRTCService {
 
     // Split by LF and join using CRLF to ensure every line ends with \r\n
     List<String> lines = cleanSdp.split('\n');
-    return lines.map((line) => line.trim()).where((line) => line.isNotEmpty).join('\r\n') + '\r\n';
+    return lines
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .join('\r\n') +
+        '\r\n';
   }
 
   String fixAudioCodec(String sdp) {
     if (sdp.isEmpty) return sdp;
 
     // Check if already optimized with current params
-    if (sdp.contains('maxaveragebitrate=64000') && sdp.contains('sprop-stereo=0')) {
+    if (sdp.contains('maxaveragebitrate=64000') &&
+        sdp.contains('sprop-stereo=0')) {
       return sdp;
     }
 
-    const opusParams = 'useinbandfec=1; usedtx=0; stereo=0; sprop-stereo=0; ptime=20; minptime=10; maxaveragebitrate=64000; maxplaybackrate=48000; sprop-maxcapturerate=48000';
+    const opusParams =
+        'useinbandfec=1; usedtx=0; stereo=0; sprop-stereo=0; ptime=20; minptime=10; maxaveragebitrate=64000; maxplaybackrate=48000; sprop-maxcapturerate=48000';
 
     // Find the Opus payload type number (e.g. 111)
-    final opusMatch = RegExp(r'a=rtpmap:(\d+)\s+opus/48000', caseSensitive: false).firstMatch(sdp);
+    final opusMatch = RegExp(
+      r'a=rtpmap:(\d+)\s+opus/48000',
+      caseSensitive: false,
+    ).firstMatch(sdp);
     if (opusMatch != null) {
       final pt = opusMatch.group(1);
       final fmtpRegex = RegExp('a=fmtp:$pt([^\r\n]*)');
@@ -172,7 +184,9 @@ class WebRTCService {
           _sendIceCandidate(currentId, candidate);
         } else {
           _queuedIceCandidates.add(candidate);
-          Logger.d('WebRTCService: Queued ICE candidate because activeSessionId is not set yet.');
+          Logger.d(
+            'WebRTCService: Queued ICE candidate because activeSessionId is not set yet.',
+          );
         }
       };
 
@@ -182,9 +196,12 @@ class WebRTCService {
           _iceRecoveryTimer?.cancel();
           _iceRecoveryTimer = null;
           _startPingTimer();
-          toggleSpeaker(currentSpeakerState); // Ensure speaker state is preserved once connection is successful
-        } else if (state == RTCIceConnectionState.RTCIceConnectionStateDisconnected || 
-                   state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+          toggleSpeaker(
+            currentSpeakerState,
+          ); // Ensure speaker state is preserved once connection is successful
+        } else if (state ==
+                RTCIceConnectionState.RTCIceConnectionStateDisconnected ||
+            state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
           _stopPingTimer();
           _scheduleIceRestart();
         } else if (state == RTCIceConnectionState.RTCIceConnectionStateClosed) {
@@ -204,8 +221,9 @@ class WebRTCService {
           _iceRecoveryTimer = null;
           _startPingTimer();
           toggleSpeaker(currentSpeakerState);
-        } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
-                   state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        } else if (state ==
+                RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+            state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           _scheduleIceRestart();
         }
       };
@@ -219,7 +237,9 @@ class WebRTCService {
             Helper.setVolume(1.0, track);
           } catch (_) {}
           track.onMute = () {
-            Logger.w('WebRTCService: Remote audio track MUTED by OS! Auto-recovering...');
+            Logger.w(
+              'WebRTCService: Remote audio track MUTED by OS! Auto-recovering...',
+            );
             _recoverFromSystemMute(track, isRemote: true);
           };
         });
@@ -230,7 +250,9 @@ class WebRTCService {
       };
 
       peerConnection!.onTrack = (event) async {
-        Logger.d('WebRTCService: Remote track added via onTrack: ${event.track.kind}');
+        Logger.d(
+          'WebRTCService: Remote track added via onTrack: ${event.track.kind}',
+        );
         if (event.track.kind == 'audio') {
           event.track.enabled = true;
           try {
@@ -241,9 +263,13 @@ class WebRTCService {
           remoteStream = event.streams[0];
         } else if (remoteStream == null) {
           try {
-            remoteStream = await createLocalMediaStream('remote_stream_${event.track.id}');
+            remoteStream = await createLocalMediaStream(
+              'remote_stream_${event.track.id}',
+            );
           } catch (e) {
-            Logger.e('WebRTCService: Error creating fallback remote stream -> $e');
+            Logger.e(
+              'WebRTCService: Error creating fallback remote stream -> $e',
+            );
           }
         }
         if (remoteStream != null) {
@@ -258,7 +284,9 @@ class WebRTCService {
               Helper.setVolume(1.0, track);
             } catch (_) {}
             track.onMute = () {
-              Logger.w('WebRTCService: Remote audio track MUTED by OS! Auto-recovering...');
+              Logger.w(
+                'WebRTCService: Remote audio track MUTED by OS! Auto-recovering...',
+              );
               _recoverFromSystemMute(track, isRemote: true);
             };
           });
@@ -274,7 +302,9 @@ class WebRTCService {
         peerConnection!.addTrack(track, localStream!);
       });
 
-      RTCSessionDescription offer = await peerConnection!.createOffer(_constraints);
+      RTCSessionDescription offer = await peerConnection!.createOffer(
+        _constraints,
+      );
       final optimizedSdp = optimizeSdpForAudio(offer.sdp ?? '');
       final modifiedOffer = RTCSessionDescription(optimizedSdp, offer.type);
       await peerConnection!.setLocalDescription(modifiedOffer);
@@ -289,15 +319,22 @@ class WebRTCService {
   Future<void> setRemoteAnswer(String answerSdp) async {
     try {
       if (peerConnection == null) {
-        Logger.e('WebRTCService: peerConnection is null. Cannot set remote answer.');
+        Logger.e(
+          'WebRTCService: peerConnection is null. Cannot set remote answer.',
+        );
         return;
       }
       final normalized = _normalizeSdp(answerSdp);
       final optimizedAnswerSdp = optimizeSdpForAudio(normalized);
-      RTCSessionDescription answer = RTCSessionDescription(optimizedAnswerSdp, 'answer');
+      RTCSessionDescription answer = RTCSessionDescription(
+        optimizedAnswerSdp,
+        'answer',
+      );
       await peerConnection!.setRemoteDescription(answer);
       _isRemoteDescriptionSet = true;
-      Logger.d('WebRTCService: Remote Answer SDP set successfully (FEC optimized).');
+      Logger.d(
+        'WebRTCService: Remote Answer SDP set successfully (FEC optimized).',
+      );
       _flushRemoteCandidates();
     } catch (e) {
       Logger.e('WebRTCService: Error setting remote answer -> $e');
@@ -305,7 +342,10 @@ class WebRTCService {
     }
   }
 
-  Future<RTCSessionDescription> acceptOffer(int sessionId, String offerSdp) async {
+  Future<RTCSessionDescription> acceptOffer(
+    int sessionId,
+    String offerSdp,
+  ) async {
     try {
       _isRemoteDescriptionSet = false;
       _remoteCandidateQueue.clear();
@@ -320,7 +360,9 @@ class WebRTCService {
           _sendIceCandidate(currentId, candidate);
         } else {
           _queuedIceCandidates.add(candidate);
-          Logger.d('WebRTCService: Queued ICE candidate because activeSessionId is not set yet.');
+          Logger.d(
+            'WebRTCService: Queued ICE candidate because activeSessionId is not set yet.',
+          );
         }
       };
 
@@ -330,9 +372,12 @@ class WebRTCService {
           _iceRecoveryTimer?.cancel();
           _iceRecoveryTimer = null;
           _startPingTimer();
-          toggleSpeaker(currentSpeakerState); // Ensure speaker state is preserved once connection is successful
-        } else if (state == RTCIceConnectionState.RTCIceConnectionStateDisconnected || 
-                   state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+          toggleSpeaker(
+            currentSpeakerState,
+          ); // Ensure speaker state is preserved once connection is successful
+        } else if (state ==
+                RTCIceConnectionState.RTCIceConnectionStateDisconnected ||
+            state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
           _stopPingTimer();
           _scheduleIceRestart();
         } else if (state == RTCIceConnectionState.RTCIceConnectionStateClosed) {
@@ -352,8 +397,9 @@ class WebRTCService {
           _iceRecoveryTimer = null;
           _startPingTimer();
           toggleSpeaker(currentSpeakerState);
-        } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
-                   state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        } else if (state ==
+                RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+            state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           _scheduleIceRestart();
         }
       };
@@ -367,7 +413,9 @@ class WebRTCService {
             Helper.setVolume(1.0, track);
           } catch (_) {}
           track.onMute = () {
-            Logger.w('WebRTCService: Remote audio track MUTED by OS! Auto-recovering...');
+            Logger.w(
+              'WebRTCService: Remote audio track MUTED by OS! Auto-recovering...',
+            );
             _recoverFromSystemMute(track, isRemote: true);
           };
         });
@@ -378,7 +426,9 @@ class WebRTCService {
       };
 
       peerConnection!.onTrack = (event) async {
-        Logger.d('WebRTCService: Remote track added via onTrack: ${event.track.kind}');
+        Logger.d(
+          'WebRTCService: Remote track added via onTrack: ${event.track.kind}',
+        );
         if (event.track.kind == 'audio') {
           event.track.enabled = true;
           try {
@@ -389,9 +439,13 @@ class WebRTCService {
           remoteStream = event.streams[0];
         } else if (remoteStream == null) {
           try {
-            remoteStream = await createLocalMediaStream('remote_stream_${event.track.id}');
+            remoteStream = await createLocalMediaStream(
+              'remote_stream_${event.track.id}',
+            );
           } catch (e) {
-            Logger.e('WebRTCService: Error creating fallback remote stream -> $e');
+            Logger.e(
+              'WebRTCService: Error creating fallback remote stream -> $e',
+            );
           }
         }
         if (remoteStream != null) {
@@ -406,7 +460,9 @@ class WebRTCService {
               Helper.setVolume(1.0, track);
             } catch (_) {}
             track.onMute = () {
-              Logger.w('WebRTCService: Remote audio track MUTED by OS! Auto-recovering...');
+              Logger.w(
+                'WebRTCService: Remote audio track MUTED by OS! Auto-recovering...',
+              );
               _recoverFromSystemMute(track, isRemote: true);
             };
           });
@@ -424,17 +480,27 @@ class WebRTCService {
 
       final normalized = _normalizeSdp(offerSdp);
       final optimizedOfferSdp = fixAudioCodec(normalized);
-      RTCSessionDescription offer = RTCSessionDescription(optimizedOfferSdp, 'offer');
+      RTCSessionDescription offer = RTCSessionDescription(
+        optimizedOfferSdp,
+        'offer',
+      );
       await peerConnection!.setRemoteDescription(offer);
       _isRemoteDescriptionSet = true;
       _flushRemoteCandidates();
 
-      RTCSessionDescription answer = await peerConnection!.createAnswer(_constraints);
+      RTCSessionDescription answer = await peerConnection!.createAnswer(
+        _constraints,
+      );
       final optimizedAnswerSdp = fixAudioCodec(answer.sdp ?? '');
-      final modifiedAnswer = RTCSessionDescription(optimizedAnswerSdp, answer.type);
+      final modifiedAnswer = RTCSessionDescription(
+        optimizedAnswerSdp,
+        answer.type,
+      );
       await peerConnection!.setLocalDescription(modifiedAnswer);
-      
-      Logger.d('WebRTCService: SDP Answer created & set as local (FEC optimized).');
+
+      Logger.d(
+        'WebRTCService: SDP Answer created & set as local (FEC optimized).',
+      );
       return modifiedAnswer;
     } catch (e) {
       Logger.e('WebRTCService: Error accepting offer -> $e');
@@ -460,7 +526,8 @@ class WebRTCService {
         }
       }
 
-      final candidateStr = candidateMap['candidate']?.toString() ??
+      final candidateStr =
+          candidateMap['candidate']?.toString() ??
           candidateMap['iceCandidate']?.toString() ??
           '';
 
@@ -470,9 +537,11 @@ class WebRTCService {
       }
 
       final sdpMid = candidateMap['sdpMid']?.toString() ?? '0';
-      final sdpMLineIndex = candidateMap['sdpMLineIndex'] is int
-          ? candidateMap['sdpMLineIndex']
-          : int.tryParse(candidateMap['sdpMLineIndex']?.toString() ?? '') ?? 0;
+      final sdpMLineIndex =
+          candidateMap['sdpMLineIndex'] is int
+              ? candidateMap['sdpMLineIndex']
+              : int.tryParse(candidateMap['sdpMLineIndex']?.toString() ?? '') ??
+                  0;
 
       RTCIceCandidate candidate = RTCIceCandidate(
         candidateStr,
@@ -487,7 +556,9 @@ class WebRTCService {
         Logger.d('WebRTCService: Ice Candidate added successfully.');
       } else {
         _remoteCandidateQueue.add(candidate);
-        Logger.d('WebRTCService: Queued remote ICE candidate (setRemoteDescription not ready). Total queued: ${_remoteCandidateQueue.length}');
+        Logger.d(
+          'WebRTCService: Queued remote ICE candidate (setRemoteDescription not ready). Total queued: ${_remoteCandidateQueue.length}',
+        );
       }
     } catch (e) {
       Logger.e('WebRTCService: Error adding remote candidate -> $e');
@@ -496,10 +567,14 @@ class WebRTCService {
 
   void _flushRemoteCandidates() {
     if (_remoteCandidateQueue.isNotEmpty) {
-      Logger.d('WebRTCService: Flushing ${_remoteCandidateQueue.length} queued remote candidates.');
+      Logger.d(
+        'WebRTCService: Flushing ${_remoteCandidateQueue.length} queued remote candidates.',
+      );
       for (var candidate in _remoteCandidateQueue) {
         peerConnection?.addCandidate(candidate).catchError((e) {
-          Logger.e('WebRTCService: Error adding flushed remote candidate -> $e');
+          Logger.e(
+            'WebRTCService: Error adding flushed remote candidate -> $e',
+          );
         });
       }
       _remoteCandidateQueue.clear();
@@ -523,17 +598,28 @@ class WebRTCService {
   Future<void> _configureAndroidAudio() async {
     if (!Platform.isAndroid || _androidAudioConfigured) return;
     _androidAudioConfigured = true;
+    final androidAudioConfig = AndroidAudioConfiguration(
+      manageAudioFocus: false,
+      androidAudioMode: AndroidAudioMode.inCommunication,
+      androidAudioFocusMode: AndroidAudioFocusMode.gainTransient,
+      androidAudioStreamType: AndroidAudioStreamType.voiceCall,
+      androidAudioAttributesUsageType: AndroidAudioAttributesUsageType.voiceCommunication,
+      androidAudioAttributesContentType: AndroidAudioAttributesContentType.speech,
+    );
     try {
-      await Helper.setAndroidAudioConfiguration(
-        AndroidAudioConfiguration(
-          manageAudioFocus: false,
-          androidAudioMode: AndroidAudioMode.inCommunication,
-          androidAudioFocusMode: AndroidAudioFocusMode.gainTransient,
-          androidAudioStreamType: AndroidAudioStreamType.voiceCall,
-          androidAudioAttributesUsageType: AndroidAudioAttributesUsageType.voiceCommunication,
-          androidAudioAttributesContentType: AndroidAudioAttributesContentType.speech,
-        ),
+      await WebRTC.initialize(
+        options: {
+          'androidUseHardwareAudioProcessing': false,
+          'audioSampleRate': 48000,
+          'audioOutputSampleRate': 48000,
+          'androidAudioConfiguration': androidAudioConfig.toMap(),
+        },
       );
+    } catch (e) {
+      Logger.w('WebRTCService: WebRTC.initialize skipped -> $e');
+    }
+    try {
+      await Helper.setAndroidAudioConfiguration(androidAudioConfig);
     } catch (e) {
       Logger.w('WebRTCService: setAndroidAudioConfiguration skipped -> $e');
     }
@@ -580,7 +666,9 @@ class WebRTCService {
       // iOS: Route through WebRTC Helper to configure AVAudioSession output port
       try {
         Helper.setSpeakerphoneOn(isSpeakerOn);
-        Logger.d('WebRTCService: Helper.setSpeakerphoneOn($isSpeakerOn) called on iOS');
+        Logger.d(
+          'WebRTCService: Helper.setSpeakerphoneOn($isSpeakerOn) called on iOS',
+        );
       } catch (e) {
         Logger.e('WebRTCService: Helper.setSpeakerphoneOn error -> $e');
       }
@@ -603,22 +691,33 @@ class WebRTCService {
     final sessionId = _activeSessionId;
     if (pc == null || sessionId == null || sessionId <= 0) return;
     if (_isRestartingIce) return;
-    if (_lastIceRestartTime != null && DateTime.now().difference(_lastIceRestartTime!).inSeconds < 5) {
-      Logger.d('WebRTCService: Skipping ICE restart schedule, recently triggered within 5s.');
+    if (_lastIceRestartTime != null &&
+        DateTime.now().difference(_lastIceRestartTime!).inSeconds < 5) {
+      Logger.d(
+        'WebRTCService: Skipping ICE restart schedule, recently triggered within 5s.',
+      );
       return;
     }
 
     _iceRecoveryTimer?.cancel();
-    Logger.w('WebRTCService: Connection interrupted/disconnected. Waiting 1800ms for transient network recovery...');
+    Logger.w(
+      'WebRTCService: Connection interrupted/disconnected. Waiting 1800ms for transient network recovery...',
+    );
     _iceRecoveryTimer = Timer(const Duration(milliseconds: 1800), () async {
       final currentPc = peerConnection;
       if (currentPc == null) return;
-      if (currentPc.iceConnectionState == RTCIceConnectionState.RTCIceConnectionStateConnected ||
-          currentPc.connectionState == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        Logger.d('WebRTCService: Connection recovered on its own before ICE restart was needed.');
+      if (currentPc.iceConnectionState ==
+              RTCIceConnectionState.RTCIceConnectionStateConnected ||
+          currentPc.connectionState ==
+              RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        Logger.d(
+          'WebRTCService: Connection recovered on its own before ICE restart was needed.',
+        );
         return;
       }
-      Logger.w('WebRTCService: Network still disconnected after 1800ms. Executing automatic restartIce()...');
+      Logger.w(
+        'WebRTCService: Network still disconnected after 1800ms. Executing automatic restartIce()...',
+      );
       await restartIce();
     });
   }
@@ -651,14 +750,13 @@ class WebRTCService {
       final modifiedOffer = RTCSessionDescription(optimizedSdp, offer.type);
       await pc.setLocalDescription(modifiedOffer);
 
-      Logger.d('WebRTCService: Dispatching renegotiation offer to backend for session $sessionId...');
+      Logger.d(
+        'WebRTCService: Dispatching renegotiation offer to backend for session $sessionId...',
+      );
       final apiClient = Get.find<ApiClient>();
       await apiClient.post(
         AppUrls.updateSdp(sessionId),
-        data: {
-          'sdp': modifiedOffer.sdp,
-          'type': 'offer',
-        },
+        data: {'sdp': modifiedOffer.sdp, 'type': 'offer'},
         handleError: false,
         showErrorScreen: false,
       );
@@ -672,7 +770,10 @@ class WebRTCService {
     }
   }
 
-  Future<RTCSessionDescription?> handleIncomingOfferAndCreateAnswer(int sessionId, String offerSdp) async {
+  Future<RTCSessionDescription?> handleIncomingOfferAndCreateAnswer(
+    int sessionId,
+    String offerSdp,
+  ) async {
     final pc = peerConnection;
     if (pc == null) return null;
     try {
@@ -683,14 +784,19 @@ class WebRTCService {
 
       final RTCSessionDescription answer = await pc.createAnswer(_constraints);
       final optimizedAnswerSdp = optimizeSdpForAudio(answer.sdp ?? '');
-      final modifiedAnswer = RTCSessionDescription(optimizedAnswerSdp, answer.type);
+      final modifiedAnswer = RTCSessionDescription(
+        optimizedAnswerSdp,
+        answer.type,
+      );
       await pc.setLocalDescription(modifiedAnswer);
 
       // Re-apply audio route
       toggleSpeaker(currentSpeakerState);
       return modifiedAnswer;
     } catch (e) {
-      Logger.e('WebRTCService: Error handling incoming renegotiation offer -> $e');
+      Logger.e(
+        'WebRTCService: Error handling incoming renegotiation offer -> $e',
+      );
       return null;
     }
   }
@@ -706,7 +812,8 @@ class WebRTCService {
       try {
         final stats = await pc.getStats();
         for (var report in stats) {
-          if (report.type == 'candidate-pair' && report.values['state'] == 'succeeded') {
+          if (report.type == 'candidate-pair' &&
+              report.values['state'] == 'succeeded') {
             final double? rtt = report.values['currentRoundTripTime'];
             if (rtt != null) {
               currentPingMs.value = (rtt * 1000).toInt();
@@ -731,7 +838,10 @@ class WebRTCService {
     currentPingMs.value = 0;
   }
 
-  Future<void> _sendIceCandidate(int sessionId, RTCIceCandidate candidate) async {
+  Future<void> _sendIceCandidate(
+    int sessionId,
+    RTCIceCandidate candidate,
+  ) async {
     try {
       final apiClient = Get.find<ApiClient>();
       final candidateStr = jsonEncode({
@@ -810,7 +920,9 @@ class WebRTCService {
       _remoteCandidateQueue.clear();
       _queuedIceCandidates.clear();
       _activeSessionId = null;
-      Logger.d('WebRTCService: Disposed peer connection & streams and reset audio route to normal.');
+      Logger.d(
+        'WebRTCService: Disposed peer connection & streams and reset audio route to normal.',
+      );
     } catch (e) {
       Logger.e('WebRTCService: Error disposing WebRTC resources -> $e');
     }
