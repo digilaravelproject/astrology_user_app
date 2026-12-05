@@ -48,6 +48,7 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fetchAstrologer();
       _controller.fetchReviews(widget.astrologerId);
+      _controller.fetchAstrologerGallery(widget.astrologerId);
     });
   }
 
@@ -57,6 +58,7 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
     if (oldWidget.astrologerId != widget.astrologerId) {
       _fetchAstrologer();
       _controller.fetchReviews(widget.astrologerId);
+      _controller.fetchAstrologerGallery(widget.astrologerId);
     }
   }
 
@@ -245,9 +247,8 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
                             child: _BioText(bio: _astrologer!.bio),
                           ),
                         const SizedBox(height: 16),
-                        // Gallery Section - commented out
-                        // _buildGallerySection(),
-                        // const SizedBox(height: 16),
+                        // Gallery Section
+                        Obx(() => _buildGallerySection()),
                         // Reviews Section
                         Obx(() => _buildReviewsSection()),
                         const SizedBox(height: 16),
@@ -997,6 +998,103 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
           //     ),
           //   ],
           // ),
+        ],
+      ),
+    );
+  }
+
+  String _resolveGalleryImageUrl(String rawUrl, String imagePath) {
+    final candidate = rawUrl.isNotEmpty ? rawUrl : imagePath;
+    if (candidate.isEmpty) return '';
+    if (candidate.startsWith('http://') || candidate.startsWith('https://')) {
+      return candidate;
+    }
+    var cleaned = candidate;
+    if (cleaned.startsWith('/')) cleaned = cleaned.substring(1);
+    if (cleaned.startsWith('storage/')) {
+      cleaned = cleaned.replaceFirst('storage/', '');
+    }
+    return '${AppUrls.baseImageUrl}$cleaned';
+  }
+
+  Widget _buildGallerySection() {
+    if (_controller.isGalleryLoading.value) {
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: const Center(
+          child: SizedBox(
+            height: 24,
+            width: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    final galleryImages = _controller.gallery
+        .map((item) => _resolveGalleryImageUrl(item.image, item.imagePath))
+        .where((url) => url.isNotEmpty)
+        .toList();
+
+    if (galleryImages.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.photo_library_rounded,
+                color: AppColors.deepPink,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              AppText(
+                'Gallery'.tr,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.deepPink,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 160,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: galleryImages.length,
+              itemBuilder: (context, index) {
+                final imageUrl = galleryImages[index];
+                return GestureDetector(
+                  onTap: () =>
+                      _showFullScreenGallery(context, galleryImages, index),
+                  child: Container(
+                    width: 140,
+                    margin: const EdgeInsets.only(right: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.borderColor),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(15),
+                      child: CustomImageWidget(
+                        imagePath: imageUrl,
+                        fit: BoxFit.cover,
+                        width: 140,
+                        height: 160,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         ],
       ),
     );

@@ -166,6 +166,7 @@ class AppUrls {
   static const String feedback = '/feedback';
   static const String aboutUs = '/static-pages/about_us';
   static const String customerSupport = '/static-pages/customer_support';
+  static const String contactUs = '/contact-us';
   static const String foundersWords = '/user/founders-words';
 
   // ==========================================

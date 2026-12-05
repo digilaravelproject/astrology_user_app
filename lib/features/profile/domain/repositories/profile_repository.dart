@@ -46,4 +46,23 @@ class ProfileRepository {
   Future<ResponseModel> getCustomerSupport() async {
     return await apiClient.get(AppUrls.customerSupport);
   }
+
+  Future<ResponseModel> submitContactUs({
+    required String name,
+    required String email,
+    required String phone,
+    required String message,
+  }) async {
+    return await apiClient.post(
+      AppUrls.contactUs,
+      data: {
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'message': message,
+      },
+      handleError: false,
+      showErrorScreen: false,
+    );
+  }
 }

@@ -17,6 +17,7 @@ import 'package:astro_user/features/profile/domain/usecases/verify_upgrade_useca
 import 'package:astro_user/features/profile/domain/usecases/submit_feedback_usecase.dart';
 import 'package:astro_user/features/profile/domain/usecases/get_about_us_usecase.dart';
 import 'package:astro_user/features/profile/domain/usecases/get_customer_support_usecase.dart';
+import 'package:astro_user/features/profile/domain/usecases/submit_contact_us_usecase.dart';
 import 'package:astro_user/features/profile/data/models/plan_model.dart';
 
 import '../../../auth/data/models/user_model.dart';
@@ -33,6 +34,7 @@ class ProfileController extends GetxController {
   final SubmitFeedbackUseCase _submitFeedbackUseCase;
   final GetAboutUsUseCase _getAboutUsUseCase;
   final GetCustomerSupportUseCase _getCustomerSupportUseCase;
+  final SubmitContactUsUseCase _submitContactUsUseCase;
 
   ProfileController({
     required UpdateProfilePhotoUseCase updateProfilePhotoUseCase,
@@ -46,6 +48,7 @@ class ProfileController extends GetxController {
     required SubmitFeedbackUseCase submitFeedbackUseCase,
     required GetAboutUsUseCase getAboutUsUseCase,
     required GetCustomerSupportUseCase getCustomerSupportUseCase,
+    required SubmitContactUsUseCase submitContactUsUseCase,
   })
       : _updateProfilePhotoUseCase = updateProfilePhotoUseCase,
         _getProfileUseCase = getProfileUseCase,
@@ -57,7 +60,8 @@ class ProfileController extends GetxController {
         _verifyUpgradeUseCase = verifyUpgradeUseCase,
         _submitFeedbackUseCase = submitFeedbackUseCase,
         _getAboutUsUseCase = getAboutUsUseCase,
-        _getCustomerSupportUseCase = getCustomerSupportUseCase;
+        _getCustomerSupportUseCase = getCustomerSupportUseCase,
+        _submitContactUsUseCase = submitContactUsUseCase;
 
   final isLoading = false.obs;
   final RxList<dynamic> followingList = <dynamic>[].obs;
@@ -367,6 +371,40 @@ class ProfileController extends GetxController {
       return null;
     } catch (e) {
       print('Error fetching customer support: $e');
+      return null;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<String?> submitContactUs({
+    required String name,
+    required String email,
+    required String phone,
+    required String message,
+  }) async {
+    try {
+      isLoading.value = true;
+      final result = await _submitContactUsUseCase.execute(
+        name: name,
+        email: email,
+        phone: phone,
+        message: message,
+      );
+      if (result.isSuccess) {
+        return result.message.isNotEmpty
+            ? result.message
+            : 'Thank you for contacting us. We have received your query and will get back to you soon.';
+      }
+      final errorMessage = (result.errors != null && result.errors!.isNotEmpty)
+          ? (result.errors!.first.message ?? result.message)
+          : result.message;
+      CustomSnackbar.showError(
+        errorMessage.isNotEmpty ? errorMessage : 'Failed to send your message.',
+      );
+      return null;
+    } catch (e) {
+      CustomSnackbar.showError('Failed to send your message. Please try again.');
       return null;
     } finally {
       isLoading.value = false;

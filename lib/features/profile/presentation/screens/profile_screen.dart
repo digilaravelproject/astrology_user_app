@@ -306,11 +306,12 @@ class ProfileScreen extends StatelessWidget {
           title: AppStrings.aboutUs,
           onTap: () => Get.to(() => const AboutUsScreen(), binding: ProfileBinding()),
         ),
-        _buildMenuItem(
-          icon: Iconsax.document_download_copy,
-          title: 'Export Audio Debug Logs'.tr,
-          onTap: _exportAudioDebugLogs,
-        ),
+        if (AppConstants.showAudioDebugLogsExport)
+          _buildMenuItem(
+            icon: Iconsax.document_download_copy,
+            title: 'Export Audio Debug Logs'.tr,
+            onTap: _exportAudioDebugLogs,
+          ),
       ],
     );
   }

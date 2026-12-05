@@ -14,6 +14,7 @@ import 'package:astro_user/features/profile/domain/usecases/verify_upgrade_useca
 import 'package:astro_user/features/profile/domain/usecases/submit_feedback_usecase.dart';
 import 'package:astro_user/features/profile/domain/usecases/get_about_us_usecase.dart';
 import 'package:astro_user/features/profile/domain/usecases/get_customer_support_usecase.dart';
+import 'package:astro_user/features/profile/domain/usecases/submit_contact_us_usecase.dart';
 import 'package:astro_user/features/profile/data/datasources/plan_service.dart';
 import 'package:astro_user/features/profile/domain/repositories/plan_repository.dart';
 
@@ -35,6 +36,7 @@ class ProfileBinding extends Bindings {
     Get.lazyPut(() => SubmitFeedbackUseCase(Get.find<ProfileService>()));
     Get.lazyPut(() => GetAboutUsUseCase(Get.find<ProfileService>()));
     Get.lazyPut(() => GetCustomerSupportUseCase(Get.find<ProfileService>()));
+    Get.lazyPut(() => SubmitContactUsUseCase(Get.find<ProfileService>()));
     
     Get.lazyPut(() =>
         ProfileController(
@@ -49,6 +51,7 @@ class ProfileBinding extends Bindings {
           submitFeedbackUseCase: Get.find<SubmitFeedbackUseCase>(),
           getAboutUsUseCase: Get.find<GetAboutUsUseCase>(),
           getCustomerSupportUseCase: Get.find<GetCustomerSupportUseCase>(),
+          submitContactUsUseCase: Get.find<SubmitContactUsUseCase>(),
         ),
     );
   }

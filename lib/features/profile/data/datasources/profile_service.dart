@@ -34,4 +34,18 @@ class ProfileService {
   Future<ResponseModel> getCustomerSupport() async {
     return await repository.getCustomerSupport();
   }
+
+  Future<ResponseModel> submitContactUs({
+    required String name,
+    required String email,
+    required String phone,
+    required String message,
+  }) async {
+    return await repository.submitContactUs(
+      name: name,
+      email: email,
+      phone: phone,
+      message: message,
+    );
+  }
 }
