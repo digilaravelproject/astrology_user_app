@@ -291,7 +291,7 @@ class CallWebRTCController extends GetxController {
   Future<void> handleCallAccepted(String answerSdp) async {
     _orchestrator.session.isSwitchingChannel = false;
     _orchestrator.session.isSummaryShown = false;
-    _orchestrator.session.stopRingtone();
+    await _orchestrator.session.stopRingtone();
     _orchestrator.session.ringingTimer?.cancel();
     _orchestrator.isAcceptedLocally = true;
     _orchestrator.status.value = 'ongoing';
@@ -312,7 +312,7 @@ class CallWebRTCController extends GetxController {
 
     try {
       await _orchestrator.webrtcService.setRemoteAnswer(answerSdp);
-      _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value, force: true);
+      _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value);
     } catch (e) {
       Logger.e('CallWebRTCController: error in setRemoteAnswer -> $e');
     }
@@ -375,7 +375,7 @@ class CallWebRTCController extends GetxController {
                 if (_orchestrator.webrtcService.peerConnection == null) {
                   await _orchestrator.webrtcService.createOffer(_orchestrator.sessionId!);
                   await _orchestrator.webrtcService.setRemoteAnswer(answer);
-                  _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value, force: true);
+                  _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value);
                 }
               }
 

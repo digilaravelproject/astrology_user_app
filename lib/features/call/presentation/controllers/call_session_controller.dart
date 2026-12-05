@@ -370,9 +370,7 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  void stopRingtone() {
-    SoundVibrationService().stopRingtone();
-  }
+  Future<void> stopRingtone() => SoundVibrationService().stopRingtone();
 
   void cleanUp() {
     stopRingtone();
