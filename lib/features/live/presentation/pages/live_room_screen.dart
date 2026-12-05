@@ -86,7 +86,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     for (var participant in room.remoteParticipants.values) {
       for (var publication in participant.audioTrackPublications) {
         try {
-          if (_isSpeakerMuted) {
+          if (_isSpeakerMuted || !_liveController.isAudioOn.value || _hasActiveCall()) {
             await publication.unsubscribe();
           } else {
             await publication.subscribe();
@@ -172,7 +172,20 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           }
         }
       }
+      if (isAudioOn && !_isSpeakerMuted && _isLiveKitConnected && !_hasActiveCall()) {
+        try {
+          await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+        } catch (_) {}
+      }
     });
+  }
+
+  bool _hasActiveCall() {
+    if (!Get.isRegistered<CallController>()) return false;
+    final callCtrl = Get.find<CallController>();
+    final st = callCtrl.status.value;
+    return callCtrl.webrtcService.hasActiveResources ||
+        (st != 'idle' && st != 'completed' && st != 'cancelled' && st != 'rejected' && st != 'missed');
   }
 
   Future<void> _subscribeToLiveChannel() async {
@@ -267,17 +280,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       );
       
       _room = room;
-      // Ensure speakerphone is on after everything is setup
-      AudioDebugLogger.instance.cancelPendingSessionCheck();
-      try {
-        await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
-        AudioDebugLogger.instance.logAsync(
-          'LiveKit',
-          'connected_speaker_preferred',
-          extra: {'sessionId': widget.sessionId},
-        );
-      } catch (e) {
-        debugPrint('[LIVE] Error setting speakerphone: $e');
+      // Ensure speakerphone is on after everything is setup (unless an active call controls audio routing)
+      if (!_hasActiveCall()) {
+        AudioDebugLogger.instance.cancelPendingSessionCheck();
+        try {
+          await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+          AudioDebugLogger.instance.logAsync(
+            'LiveKit',
+            'connected_speaker_preferred',
+            extra: {'sessionId': widget.sessionId},
+          );
+        } catch (e) {
+          debugPrint('[LIVE] Error setting speakerphone: $e');
+        }
       }
       if (mounted) {
         setState(() {
@@ -356,7 +371,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         debugPrint('[LIVE] Error disconnecting room: $e');
       }
     }
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid && !_hasActiveCall()) {
       await NativeAudioRouter.resetAudioRoute();
       if (hadRoom) {
         AudioDebugLogger.instance.schedulePostSessionCheck(
@@ -389,7 +404,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     }
     try {
       WakelockPlus.disable();
-      ForegroundTaskService.stopService();
+      if (!_hasActiveCall()) {
+        ForegroundTaskService.stopService();
+      }
     } catch (_) {}
     super.dispose();
   }
@@ -1057,8 +1074,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                         return;
                                       }
                                       if (Get.isRegistered<CallWebRTCController>()) {
+                                        final callWebRTC = Get.find<CallWebRTCController>();
+                                        if (callWebRTC.isInitiatingLiveCall.value || _hasActiveCall()) {
+                                          CustomSnackbar.showInfo("Call is already in progress.");
+                                          return;
+                                        }
                                         final provId = detailed?.userId ?? astrologer.userId ?? astrologer.id;
-                                        Get.find<CallWebRTCController>().initiateLiveCall(
+                                        callWebRTC.initiateLiveCall(
                                           providerId: provId,
                                           providerName: astrologer.name,
                                           providerImage: detailed?.profilePhoto ?? astrologer.profilePhoto ?? '',

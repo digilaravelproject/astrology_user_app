@@ -366,13 +366,13 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
     });
   }
 
-  void showOngoingNotification({int? startedAtMillis}) {
+  Future<void> showOngoingNotification({int? startedAtMillis}) async {
     DateTime? startedAt;
     if (startedAtMillis != null) {
       startedAt = DateTime.fromMillisecondsSinceEpoch(startedAtMillis);
     }
     final name = providerName ?? 'Astrologer';
-    ForegroundTaskService.startActiveSessionNotification(
+    await ForegroundTaskService.startActiveSessionNotification(
       title: 'Active Call with $name',
       type: 'Call',
       startedAt: startedAt,
@@ -397,50 +397,73 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
       return;
     }
     _isCleaningUp = true;
-    try {
-      AudioDebugLogger.instance.logAsync(
-        'CallSession',
-        'cleanUp',
-        extra: {'sessionId': sessionId, 'status': status.value},
-      );
-      stopRingtone();
-      if (Get.isRegistered<LiveController>()) {
-        Get.find<LiveController>().isAudioOn.value = true;
-      }
-      callTimer?.cancel();
-      callTimer = null;
-      _globalTimerSub?.cancel();
-      _globalTimerSub = null;
-      ringingTimer?.cancel();
-      ringingTimer = null;
-      LocalNotificationService.cancelOngoingCallNotification(sessionId);
-      if (sessionId != null) {
-        SharedPrefs.setBool('session_ended_$sessionId', true);
-        SharedPrefs.remove('active_call_started_at_$sessionId');
-      }
-      durationSeconds.value = 0;
-      try { ForegroundTaskService.stopService(); } catch (_) {}
-      FloatingCallBubble.dismiss();
-      _orchestrator.webrtcService.dispose();
-      status.value = 'idle';
-      _orchestrator.isMuted.value = false;
-      _orchestrator.isSpeakerOn.value = false;
-      sessionId = null;
-      subSessionId = null;
-      PackageSessionService.activeSubSessionId = null;
-      isAcceptedLocally = false;
-      providerId = null;
-      providerName = null;
-      providerImage = null;
-      isChatAlsoActive = false;
-      activeChatSessionId = null;
-      isSwitchingChannel = false;
-      _switchTimeoutTimer?.cancel();
-      isSummaryShown = false;
-      if (isCallScreenVisible) isCallScreenVisible = false;
-    } finally {
-      _isCleaningUp = false;
+    final sid = sessionId;
+    final statusValue = status.value;
+
+    AudioDebugLogger.instance.logAsync(
+      'CallSession',
+      'cleanUp',
+      extra: {'sessionId': sid, 'status': statusValue},
+    );
+    callTimer?.cancel();
+    callTimer = null;
+    _globalTimerSub?.cancel();
+    _globalTimerSub = null;
+    ringingTimer?.cancel();
+    ringingTimer = null;
+    LocalNotificationService.cancelOngoingCallNotification(sid);
+    if (sid != null) {
+      SharedPrefs.setBool('session_ended_$sid', true);
+      SharedPrefs.remove('active_call_started_at_$sid');
     }
+    durationSeconds.value = 0;
+    FloatingCallBubble.dismiss();
+
+    // Clear session identifiers immediately so no late WebSocket/UI events re-bind
+    _orchestrator.isMuted.value = false;
+    _orchestrator.isSpeakerOn.value = false;
+    sessionId = null;
+    subSessionId = null;
+    PackageSessionService.activeSubSessionId = null;
+    isAcceptedLocally = false;
+    providerId = null;
+    providerName = null;
+    providerImage = null;
+    isChatAlsoActive = false;
+    activeChatSessionId = null;
+    isSwitchingChannel = false;
+    _switchTimeoutTimer?.cancel();
+    isSummaryShown = false;
+    if (isCallScreenVisible) isCallScreenVisible = false;
+
+    // Ordered async hardware teardown: stop ringtone -> dispose WebRTC -> stop FGS -> restore LiveKit audio & idle status
+    unawaited(() async {
+      try {
+        await stopRingtone();
+        await _orchestrator.webrtcService.dispose();
+        await ForegroundTaskService.stopService();
+        final startedNewSession = sessionId != null ||
+            isAcceptedLocally ||
+            status.value == 'dialing' ||
+            status.value == 'ringing' ||
+            status.value == 'waiting';
+        if (!startedNewSession && Get.isRegistered<LiveController>()) {
+          Get.find<LiveController>().isAudioOn.value = true;
+        }
+      } catch (e) {
+        Logger.e('CallSessionController: Error during async cleanUp -> $e');
+      } finally {
+        final startedNewSession = sessionId != null ||
+            isAcceptedLocally ||
+            status.value == 'dialing' ||
+            status.value == 'ringing' ||
+            status.value == 'waiting';
+        if (!startedNewSession) {
+          status.value = 'idle';
+        }
+        _isCleaningUp = false;
+      }
+    }());
   }
 
   @override

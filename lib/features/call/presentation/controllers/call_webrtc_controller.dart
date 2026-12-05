@@ -41,7 +41,13 @@ class CallWebRTCController extends GetxController {
       _orchestrator.session.liveSessionId = liveSessionId;
 
       isInitiatingLiveCall.value = true;
-      
+
+      // Mute LiveKit audio and ensure microphone FGS is active before grabbing mic hardware
+      if (Get.isRegistered<LiveController>()) {
+        Get.find<LiveController>().isAudioOn.value = false;
+      }
+      await _orchestrator.session.showOngoingNotification();
+
       // Delay to ensure any UI or LiveKit state updates before grabbing the microphone hardware
       await Future.delayed(const Duration(milliseconds: 1500));
       
@@ -124,7 +130,7 @@ class CallWebRTCController extends GetxController {
       _orchestrator.session.isPackageCall = isPackageSession;
 
       _orchestrator.status.value = 'dialing';
-      _orchestrator.session.showOngoingNotification();
+      await _orchestrator.session.showOngoingNotification();
       final offerDescription = await _orchestrator.webrtcService.createOffer(0);
 
       // Unified endpoint: POST /call/initiate
@@ -315,7 +321,6 @@ class CallWebRTCController extends GetxController {
       await _orchestrator.webrtcService.setRemoteAnswer(answerSdp);
       _orchestrator.webrtcService.toggleSpeaker(
         _orchestrator.isSpeakerOn.value,
-        force: true,
       );
     } catch (e) {
       Logger.e('CallWebRTCController: error in setRemoteAnswer -> $e');

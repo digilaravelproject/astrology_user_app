@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
@@ -12,76 +13,92 @@ class SoundVibrationService {
   SoundVibrationService._internal();
 
   AudioPlayer? _audioPlayer;
+  Future<void> _soundChain = Future<void>.value();
 
   int _playId = 0;
 
+  Future<void> _enqueueSoundOp(Future<void> Function() op) {
+    final next = _soundChain.then((_) => op()).catchError((Object e) {
+      debugPrint('SoundVibrationService queue error: $e');
+    });
+    _soundChain = next;
+    return next;
+  }
+
+  Future<void> _disposeCurrentPlayer() async {
+    final player = _audioPlayer;
+    _audioPlayer = null;
+    if (player == null) return;
+    try {
+      await player.stop();
+    } catch (_) {}
+    try {
+      await player.dispose();
+    } catch (_) {}
+  }
+
   /// Play a sound from assets.
   /// Example: [soundName] = 'incoming_ring' (resolves to 'audio/incoming_ring.mp3')
-  Future<void> playSound(String soundName, {bool loop = false}) async {
-    try {
-      await stopSound();
-      
-      _playId++;
-      final int currentPlayId = _playId;
-      
+  Future<void> playSound(String soundName, {bool loop = false}) {
+    final int currentPlayId = ++_playId;
+    return _enqueueSoundOp(() async {
+      if (_playId != currentPlayId) return;
+      await _disposeCurrentPlayer();
+      if (_playId != currentPlayId) return;
+
       final player = AudioPlayer();
       _audioPlayer = player;
-      
+
       String assetPath = soundName;
       if (!soundName.contains('/') && !soundName.contains('.')) {
         assetPath = 'audio/$soundName.mp3';
       }
 
       final audioContext = await _buildRingtoneAudioContext();
-      if (_playId != currentPlayId || _audioPlayer != player) {
-        await player.dispose();
+      if (_playId != currentPlayId || !identical(_audioPlayer, player)) {
+        if (identical(_audioPlayer, player)) _audioPlayer = null;
+        try {
+          await player.dispose();
+        } catch (_) {}
         return;
       }
 
       await player.play(AssetSource(assetPath), ctx: audioContext);
-      
-      if (_playId != currentPlayId || _audioPlayer != player) {
-        // stopSound() was called while we were waiting for native play to start
-        await player.stop();
-        await player.dispose();
+
+      if (_playId != currentPlayId || !identical(_audioPlayer, player)) {
+        if (identical(_audioPlayer, player)) _audioPlayer = null;
+        try {
+          await player.stop();
+        } catch (_) {}
+        try {
+          await player.dispose();
+        } catch (_) {}
         return;
       }
-      
-      if (loop) {
-        await _audioPlayer?.setReleaseMode(ReleaseMode.loop);
-      } else {
-        await _audioPlayer?.setReleaseMode(ReleaseMode.release);
-      }
-      
+
+      await player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.release);
+
       debugPrint('SoundVibrationService: Playing sound $assetPath (loop: $loop)');
       AudioDebugLogger.instance.logAsync(
         'SoundVibration',
         'playSound',
         extra: {'asset': assetPath, 'loop': loop},
       );
-    } catch (e) {
-      debugPrint('SoundVibrationService error playing sound: $e');
-    }
+    });
   }
 
-  bool _isStopping = false;
-
-  /// Stop the playing sound.
-  Future<void> stopSound() async {
-    if (_isStopping || _audioPlayer == null) return;
-    _isStopping = true;
-    try {
-      final player = _audioPlayer;
-      _audioPlayer = null;
-      await player?.stop();
-      await player?.dispose();
-      debugPrint('SoundVibrationService: Sound stopped');
-      AudioDebugLogger.instance.logAsync('SoundVibration', 'stopSound');
-    } catch (e) {
-      debugPrint('SoundVibrationService error stopping sound: $e');
-    } finally {
-      _isStopping = false;
-    }
+  /// Stop the playing sound. Serialized so callers awaiting stopSound() wait
+  /// until the native AudioPlayer is completely stopped and released.
+  Future<void> stopSound() {
+    _playId++;
+    return _enqueueSoundOp(() async {
+      final hadPlayer = _audioPlayer != null;
+      await _disposeCurrentPlayer();
+      if (hadPlayer) {
+        debugPrint('SoundVibrationService: Sound stopped');
+        AudioDebugLogger.instance.logAsync('SoundVibration', 'stopSound');
+      }
+    });
   }
 
   /// Start device vibration.
