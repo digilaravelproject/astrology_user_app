@@ -27,6 +27,7 @@ import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/features/astrologers/presentation/bindings/astrologers_binding.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:astro_user/core/services/foreground_task_service.dart';
+import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
 
 class LiveRoomScreen extends StatefulWidget {
   final int sessionId;
@@ -267,8 +268,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       
       _room = room;
       // Ensure speakerphone is on after everything is setup
+      AudioDebugLogger.instance.cancelPendingSessionCheck();
       try {
         await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+        AudioDebugLogger.instance.logAsync(
+          'LiveKit',
+          'connected_speaker_preferred',
+          extra: {'sessionId': widget.sessionId},
+        );
       } catch (e) {
         debugPrint('[LIVE] Error setting speakerphone: $e');
       }
@@ -332,6 +339,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   void _disconnectLiveKit() async {
+    final hadRoom = _room != null;
+    AudioDebugLogger.instance.logAsync(
+      'LiveKit',
+      'disconnect_start',
+      extra: {'sessionId': widget.sessionId, 'hadRoom': hadRoom},
+    );
     final roomToDispose = _room;
     _room = null;
     _remoteVideoTrack = null;
@@ -345,6 +358,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     }
     if (Platform.isAndroid) {
       await NativeAudioRouter.resetAudioRoute();
+      if (hadRoom) {
+        AudioDebugLogger.instance.schedulePostSessionCheck(
+          sessionType: 'livekit',
+          sessionId: widget.sessionId.toString(),
+        );
+      }
     }
     
     if (mounted) {

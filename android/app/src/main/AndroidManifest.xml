@@ -30,7 +30,7 @@
     <!-- Application -->
     <application 
         android:label="SURYA PATH ASTROLOGER GUIDE" 
-        android:name="${applicationName}" 
+        android:name=".AstroApplication" 
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="false"

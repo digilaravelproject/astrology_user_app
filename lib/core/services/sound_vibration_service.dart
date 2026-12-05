@@ -1,7 +1,10 @@
+import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'diagnostics/audio_debug_logger.dart';
+import 'webrtc/native_audio_router.dart';
 
 class SoundVibrationService {
   static final SoundVibrationService _instance = SoundVibrationService._internal();
@@ -29,7 +32,13 @@ class SoundVibrationService {
         assetPath = 'audio/$soundName.mp3';
       }
 
-      await player.play(AssetSource(assetPath));
+      final audioContext = await _buildRingtoneAudioContext();
+      if (_playId != currentPlayId || _audioPlayer != player) {
+        await player.dispose();
+        return;
+      }
+
+      await player.play(AssetSource(assetPath), ctx: audioContext);
       
       if (_playId != currentPlayId || _audioPlayer != player) {
         // stopSound() was called while we were waiting for native play to start
@@ -45,6 +54,11 @@ class SoundVibrationService {
       }
       
       debugPrint('SoundVibrationService: Playing sound $assetPath (loop: $loop)');
+      AudioDebugLogger.instance.logAsync(
+        'SoundVibration',
+        'playSound',
+        extra: {'asset': assetPath, 'loop': loop},
+      );
     } catch (e) {
       debugPrint('SoundVibrationService error playing sound: $e');
     }
@@ -62,6 +76,7 @@ class SoundVibrationService {
       await player?.stop();
       await player?.dispose();
       debugPrint('SoundVibrationService: Sound stopped');
+      AudioDebugLogger.instance.logAsync('SoundVibration', 'stopSound');
     } catch (e) {
       debugPrint('SoundVibrationService error stopping sound: $e');
     } finally {
@@ -92,6 +107,50 @@ class SoundVibrationService {
   }
 
   bool _isRinging = false;
+
+  Future<AudioContext?> _buildRingtoneAudioContext() async {
+    if (kIsWeb) return null;
+    if (Platform.isAndroid) {
+      bool callAudioActive = false;
+      bool currentSpeakerOn = false;
+      try {
+        final snap = await NativeAudioRouter.getAudioStateSnapshot();
+        callAudioActive = snap['isCallAudioActive'] == true;
+        currentSpeakerOn = snap['isSpeakerphoneOn'] == true;
+      } catch (_) {}
+
+      return AudioContext(
+        android: AudioContextAndroid(
+          isSpeakerphoneOn: callAudioActive ? currentSpeakerOn : false,
+          stayAwake: false,
+          contentType: AndroidContentType.sonification,
+          usageType: callAudioActive
+              ? AndroidUsageType.voiceCommunicationSignalling
+              : AndroidUsageType.notificationRingtone,
+          // Never request permanent AUDIOFOCUS_GAIN during active/outgoing call setup,
+          // which triggers AUDIOFOCUS_LOSS(-1) on AudioRouter and mutes/unfocuses VoIP audio.
+          audioFocus: callAudioActive
+              ? AndroidAudioFocus.none
+              : AndroidAudioFocus.gainTransientMayDuck,
+          audioMode: callAudioActive
+              ? AndroidAudioMode.inCommunication
+              : AndroidAudioMode.normal,
+        ),
+        iOS: AudioContextIOS(
+          category: callAudioActive
+              ? AVAudioSessionCategory.playAndRecord
+              : AVAudioSessionCategory.playback,
+          options: {AVAudioSessionOptions.mixWithOthers},
+        ),
+      );
+    }
+    return AudioContext(
+      iOS: AudioContextIOS(
+        category: AVAudioSessionCategory.playback,
+        options: {AVAudioSessionOptions.mixWithOthers},
+      ),
+    );
+  }
 
   /// Trigger a single subtle soft haptic tap (bilkul na ke barabar)
   Future<void> triggerSoftTap() async {

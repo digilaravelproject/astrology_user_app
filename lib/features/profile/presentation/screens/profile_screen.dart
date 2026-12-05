@@ -27,6 +27,8 @@ import 'following_screen.dart';
 import 'feedback_screen.dart';
 import 'astrologer_registration_screen.dart';
 import 'blocked_astrologers_screen.dart';
+import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
+import 'package:astro_user/core/utils/custom_snackbar.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -304,6 +306,11 @@ class ProfileScreen extends StatelessWidget {
           title: AppStrings.aboutUs,
           onTap: () => Get.to(() => const AboutUsScreen(), binding: ProfileBinding()),
         ),
+        _buildMenuItem(
+          icon: Iconsax.document_download_copy,
+          title: 'Export Audio Debug Logs'.tr,
+          onTap: _exportAudioDebugLogs,
+        ),
       ],
     );
   }
@@ -473,6 +480,14 @@ class ProfileScreen extends StatelessWidget {
     final Uri url = Uri.parse('https://play.google.com/store/apps/details?id=com.suryapath.user');
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       debugPrint('Could not launch Play Store');
+    }
+  }
+
+  Future<void> _exportAudioDebugLogs() async {
+    try {
+      await AudioDebugLogger.instance.exportLogs();
+    } catch (e) {
+      CustomSnackbar.showInfo('Failed to export audio debug logs');
     }
   }
 

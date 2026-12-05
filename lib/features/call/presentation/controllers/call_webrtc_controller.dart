@@ -23,6 +23,7 @@ class CallWebRTCController extends GetxController {
   CallController get _orchestrator => Get.find<CallController>();
 
   var isInitiatingLiveCall = false.obs;
+  bool _isCheckingCurrentSession = false;
 
   Future<void> initiateLiveCall({
     required int providerId,
@@ -312,13 +313,18 @@ class CallWebRTCController extends GetxController {
 
     try {
       await _orchestrator.webrtcService.setRemoteAnswer(answerSdp);
-      _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value);
+      _orchestrator.webrtcService.toggleSpeaker(
+        _orchestrator.isSpeakerOn.value,
+        force: true,
+      );
     } catch (e) {
       Logger.e('CallWebRTCController: error in setRemoteAnswer -> $e');
     }
   }
 
   Future<void> checkCurrentActiveCallSession() async {
+    if (_isCheckingCurrentSession) return;
+    _isCheckingCurrentSession = true;
     try {
       final response = await _apiClient.get(AppUrls.currentCallSession, handleError: false, showErrorScreen: false);
       if (response.isSuccess && response.body != null) {
@@ -372,7 +378,8 @@ class CallWebRTCController extends GetxController {
               
               final answer = session['answer']?.toString() ?? session['answer_sdp']?.toString();
               if (answer != null && answer.isNotEmpty) {
-                if (_orchestrator.webrtcService.peerConnection == null) {
+                if (_orchestrator.webrtcService.peerConnection == null &&
+                    !_orchestrator.webrtcService.isStreamInitializing) {
                   await _orchestrator.webrtcService.createOffer(_orchestrator.sessionId!);
                   await _orchestrator.webrtcService.setRemoteAnswer(answer);
                   _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value);
@@ -435,6 +442,9 @@ class CallWebRTCController extends GetxController {
       } else {
         _orchestrator.session.cleanUp();
       }
-    } catch (e) {}
+    } catch (e) {
+    } finally {
+      _isCheckingCurrentSession = false;
+    }
   }
 }

@@ -20,6 +20,7 @@ import 'package:astro_user/routes/route_helper.dart';
 import 'package:astro_user/core/services/storage/shared_prefs.dart';
 import 'package:astro_user/core/constants/app_constants.dart';
 import 'package:astro_user/core/utils/session_bottom_sheet_helper.dart';
+import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
 
 class CallSessionController extends GetxController with WidgetsBindingObserver {
   final RxString status = 'idle'.obs;
@@ -57,6 +58,8 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
   Timer? callTimer;
   Timer? ringingTimer;
   bool isSummaryShown = false;
+  bool _isCleaningUp = false;
+  int? _lastEndedSessionId;
 
   StreamSubscription? _acceptedSubscription;
   StreamSubscription? _dismissedSubscription;
@@ -243,7 +246,19 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
 
   void handleCallEnded(Map<String, dynamic> data) {
     if (isSwitchingChannel) return;
+    final session = data['session'];
+    final int? endedId = int.tryParse((session != null ? session['id'] : null)?.toString() ?? '') ??
+        int.tryParse(data['session_id']?.toString() ?? '') ??
+        int.tryParse(data['id']?.toString() ?? '') ??
+        sessionId;
     if (isSummaryShown) return;
+    if (endedId != null && endedId > 0 && _lastEndedSessionId == endedId) return;
+    if (status.value == 'idle' && sessionId == null && !_orchestrator.webrtcService.hasActiveResources) {
+      return;
+    }
+    if (endedId != null && endedId > 0) {
+      _lastEndedSessionId = endedId;
+    }
     isSummaryShown = true;
     status.value = 'completed';
     CustomSnackbar.showInfo('Call ended.');
@@ -373,42 +388,68 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
   Future<void> stopRingtone() => SoundVibrationService().stopRingtone();
 
   void cleanUp() {
-    stopRingtone();
-    if (Get.isRegistered<LiveController>()) {
-      Get.find<LiveController>().isAudioOn.value = true;
+    if (_isCleaningUp) return;
+    if (sessionId == null &&
+        status.value == 'idle' &&
+        !_orchestrator.webrtcService.hasActiveResources &&
+        callTimer == null &&
+        ringingTimer == null) {
+      return;
     }
-    callTimer?.cancel();
-    _globalTimerSub?.cancel();
-    ringingTimer?.cancel();
-    LocalNotificationService.cancelOngoingCallNotification(sessionId);
-    if (sessionId != null) {
-      SharedPrefs.setBool('session_ended_$sessionId', true);
-      SharedPrefs.remove('active_call_started_at_$sessionId');
+    _isCleaningUp = true;
+    try {
+      AudioDebugLogger.instance.logAsync(
+        'CallSession',
+        'cleanUp',
+        extra: {'sessionId': sessionId, 'status': status.value},
+      );
+      stopRingtone();
+      if (Get.isRegistered<LiveController>()) {
+        Get.find<LiveController>().isAudioOn.value = true;
+      }
+      callTimer?.cancel();
+      callTimer = null;
+      _globalTimerSub?.cancel();
+      _globalTimerSub = null;
+      ringingTimer?.cancel();
+      ringingTimer = null;
+      LocalNotificationService.cancelOngoingCallNotification(sessionId);
+      if (sessionId != null) {
+        SharedPrefs.setBool('session_ended_$sessionId', true);
+        SharedPrefs.remove('active_call_started_at_$sessionId');
+      }
+      durationSeconds.value = 0;
+      try { ForegroundTaskService.stopService(); } catch (_) {}
+      FloatingCallBubble.dismiss();
+      _orchestrator.webrtcService.dispose();
+      status.value = 'idle';
+      _orchestrator.isMuted.value = false;
+      _orchestrator.isSpeakerOn.value = false;
+      sessionId = null;
+      subSessionId = null;
+      PackageSessionService.activeSubSessionId = null;
+      isAcceptedLocally = false;
+      providerId = null;
+      providerName = null;
+      providerImage = null;
+      isChatAlsoActive = false;
+      activeChatSessionId = null;
+      isSwitchingChannel = false;
+      _switchTimeoutTimer?.cancel();
+      isSummaryShown = false;
+      if (isCallScreenVisible) isCallScreenVisible = false;
+    } finally {
+      _isCleaningUp = false;
     }
-    durationSeconds.value = 0;
-    try { ForegroundTaskService.stopService(); } catch (_) {}
-    FloatingCallBubble.dismiss();
-    _orchestrator.webrtcService.dispose();
-    status.value = 'idle';
-    _orchestrator.isMuted.value = false;
-    _orchestrator.isSpeakerOn.value = false;
-    sessionId = null;
-    subSessionId = null;
-    PackageSessionService.activeSubSessionId = null;
-    isAcceptedLocally = false;
-    providerId = null;
-    providerName = null;
-    providerImage = null;
-    isChatAlsoActive = false;
-    activeChatSessionId = null;
-    isSwitchingChannel = false;
-    _switchTimeoutTimer?.cancel();
-    isSummaryShown = false;
-    if (isCallScreenVisible) isCallScreenVisible = false;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    AudioDebugLogger.instance.logAsync(
+      'AppLifecycle',
+      state.name,
+      extra: {'callStatus': status.value, 'sessionId': sessionId},
+    );
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
       if (status.value == 'ongoing') {
         showOngoingNotification();
