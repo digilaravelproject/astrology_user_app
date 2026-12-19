@@ -15,7 +15,7 @@ import 'package:astro_user/core/utils/custom_snackbar.dart';
 import 'package:astro_user/features/astrologers/presentation/controllers/astrologer_controller.dart';
 import 'package:astro_user/features/call/presentation/controllers/call_controller.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/routes/app_routes.dart';
 
 class SessionBottomSheetHelper {
@@ -374,36 +374,32 @@ class SessionBottomSheetHelper {
                                 CustomSnackbar.showInfo(currentAstro.isBusy ? 'Busy with other user' : 'Astrologer is offline.');
                                 return;
                               }
-                              var permissionStatus = await Permission.microphone.status;
-                              if (!permissionStatus.isGranted) {
-                                permissionStatus = await Permission.microphone.request();
-                              }
-                              if (permissionStatus.isDenied || permissionStatus.isPermanentlyDenied) {
-                                await openAppSettings();
+                              final hasMicPermission =
+                                  await AppPermissionService.ensureMicrophonePermission(
+                                context: context.mounted ? context : null,
+                              );
+                              if (!hasMicPermission) {
                                 return;
                               }
 
-                              if (permissionStatus.isGranted) {
-                                Navigator.pop(context); // Dismiss bottom sheet
-                                
-                                final callController = Get.find<CallController>();
-                                callController.status.value = 'dialing';
-                                callController.providerName = currentAstro.name;
-                                callController.providerImage = currentAstro.profilePhoto != null ? '${AppUrls.baseImageUrl}${currentAstro.profilePhoto}' : '';
-                                callController.session.isSwitchingChannel = false;
-                                callController.session.isSummaryShown = false;
-                                    
-                                Get.toNamed(AppRoutes.callScreen);
-                                
-                                callController.initiateCall(
-                                  providerId: currentAstro.userId,
-                                  providerName: currentAstro.name,
-                                  providerImage: currentAstro.profilePhoto != null ? '${AppUrls.baseImageUrl}${currentAstro.profilePhoto}' : '',
-                                  isPackageSession: true,
-                                );
-                              } else {
-                                CustomSnackbar.showError('Microphone permission is required for calling.');
-                              }
+                              if (!context.mounted) return;
+                              Navigator.pop(context); // Dismiss bottom sheet
+
+                              final callController = Get.find<CallController>();
+                              callController.status.value = 'dialing';
+                              callController.providerName = currentAstro.name;
+                              callController.providerImage = currentAstro.profilePhoto != null ? '${AppUrls.baseImageUrl}${currentAstro.profilePhoto}' : '';
+                              callController.session.isSwitchingChannel = false;
+                              callController.session.isSummaryShown = false;
+
+                              Get.toNamed(AppRoutes.callScreen);
+
+                              callController.initiateCall(
+                                providerId: currentAstro.userId,
+                                providerName: currentAstro.name,
+                                providerImage: currentAstro.profilePhoto != null ? '${AppUrls.baseImageUrl}${currentAstro.profilePhoto}' : '',
+                                isPackageSession: true,
+                              );
                             },
                           ),
                         ),

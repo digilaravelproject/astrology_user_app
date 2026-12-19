@@ -26,6 +26,7 @@ import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'package:astro_user/features/kundli/kundli_screen.dart';
 import 'package:astro_user/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:swipe_to/swipe_to.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/routes/app_routes.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -1355,6 +1356,16 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                 onPressed: () async {
                   Navigator.of(dialogContext).pop();
 
+                  // Guard microphone permission BEFORE flipping switching state,
+                  // showing loader, switching channel, or ending active chat session.
+                  final hasMicPermission =
+                      await AppPermissionService.ensureMicrophonePermission(
+                    context: context.mounted ? context : null,
+                  );
+                  if (!hasMicPermission) {
+                    return;
+                  }
+
                   _controller.session.isSwitchingChannel = true;
 
                   // Show loader
@@ -1367,6 +1378,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                     barrierDismissible: false,
                   );
 
+                  bool switchedPackageCall = false;
                   try {
                     final int subSessionId =
                         _controller.subSessionId ??
@@ -1374,6 +1386,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                         0;
 
                     if (subSessionId > 0 && widget.isPackageChat) {
+                      switchedPackageCall = true;
                       final callController = Get.find<CallController>();
                       callController.session.isSummaryShown = false;
                       callController.session.providerId =
@@ -1493,6 +1506,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                     );
                   } catch (e) {
                     _controller.session.isSwitchingChannel = false;
+                    if (switchedPackageCall && Get.isRegistered<CallController>()) {
+                      final callController = Get.find<CallController>();
+                      callController.status.value = 'idle';
+                      callController.session.cleanUp();
+                    }
                     if (Get.isDialogOpen ?? false) {
                       Get.back();
                     }

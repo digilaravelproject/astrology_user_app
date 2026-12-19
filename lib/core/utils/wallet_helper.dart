@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/features/chat/presentation/pages/chat_screen.dart';
 import 'package:astro_user/features/chat/presentation/bindings/chat_binding.dart';
 import 'package:astro_user/features/call/presentation/pages/call_screen.dart';
@@ -172,38 +172,33 @@ class WalletHelper {
                         CustomSnackbar.showError(e.toString());
                       }
                     } else {
-                      // Request Microphone Permission
-                      var permissionStatus = await Permission.microphone.status;
-                      if (!permissionStatus.isGranted) {
-                        permissionStatus = await Permission.microphone.request();
-                      }
-                      
-                      if (permissionStatus.isDenied || permissionStatus.isPermanentlyDenied) {
-                        await openAppSettings();
+                      final hasMicPermission =
+                          await AppPermissionService.ensureMicrophonePermission(
+                        context: context.mounted ? context : null,
+                      );
+                      if (!hasMicPermission) {
                         return;
                       }
 
-                      if (permissionStatus.isGranted) {
-                        Get.back(); // close bottom sheet
-                        
-                        // Find or put CallController
-                        final callController = Get.find<CallController>();
-                        callController.status.value = 'dialing';
-                        callController.providerName = name;
-                        callController.providerImage = imageUrl;
-                        callController.session.isSwitchingChannel = false;
-                        callController.session.isSummaryShown = false;
-                            
-                        // Navigate to webrtc CallScreen
-                        Get.toNamed(AppRoutes.callScreen);
-                        
-                        // Start the call
-                        callController.initiateCall(
-                          providerId: providerId,
-                          providerName: name,
-                          providerImage: imageUrl,
-                        );
-                      }
+                      Get.back(); // close bottom sheet
+
+                      // Find or put CallController
+                      final callController = Get.find<CallController>();
+                      callController.status.value = 'dialing';
+                      callController.providerName = name;
+                      callController.providerImage = imageUrl;
+                      callController.session.isSwitchingChannel = false;
+                      callController.session.isSummaryShown = false;
+
+                      // Navigate to webrtc CallScreen
+                      Get.toNamed(AppRoutes.callScreen);
+
+                      // Start the call
+                      callController.initiateCall(
+                        providerId: providerId,
+                        providerName: name,
+                        providerImage: imageUrl,
+                      );
                     }
                   },
                 ),

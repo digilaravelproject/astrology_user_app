@@ -187,6 +187,15 @@ class WebRTCService {
       await initAudioSession();
     } catch (e) {
       Logger.e('WebRTCService: Error initializing local stream -> $e');
+      if (peerConnection == null && localStream == null) {
+        _androidAudioConfigured = false;
+        _speakerConfigured = false;
+        if (Platform.isAndroid) {
+          try {
+            await NativeAudioRouter.resetAudioRoute();
+          } catch (_) {}
+        }
+      }
       rethrow;
     } finally {
       if (!completer.isCompleted) {

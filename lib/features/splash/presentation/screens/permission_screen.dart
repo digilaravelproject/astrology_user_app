@@ -7,6 +7,8 @@ import 'package:astro_user/routes/route_helper.dart';
 import 'package:astro_user/core/services/storage/shared_prefs.dart';
 import 'package:astro_user/core/constants/app_constants.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
+import 'package:astro_user/core/services/cold_start_detector.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 
 class PermissionScreen extends StatefulWidget {
   const PermissionScreen({super.key});
@@ -60,12 +62,31 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
   void _navigateToNext() {
     final isLoggedIn = SharedPrefs.getBool(AppConstants.isLoggedIn) ?? false;
     
-    // Set flag so we don't show this screen again on every startup
+    // Keep flag updated for telemetry/legacy checks
     SharedPrefs.setBool(AppConstants.hasSeenPermission, true);
 
     if (isLoggedIn) {
-      Get.find<WebSocketService>().connect();
-      Get.offAllNamed(RouteHelper.getDashboardRoute());
+      try {
+        if (Get.isRegistered<WebSocketService>()) {
+          Get.find<WebSocketService>().connect();
+        } else {
+          Get.put(WebSocketService(), permanent: true).connect();
+        }
+      } catch (e) {
+        debugPrint('[PERMISSION_SCREEN] WebSocket connect skipped: $e');
+      }
+      final String currentRoute = Get.currentRoute.toLowerCase();
+      if (currentRoute.contains('call') ||
+          currentRoute.contains('chat') ||
+          currentRoute.contains('live')) {
+        return;
+      }
+      if (ColdStartDetector.currentIntent != null &&
+          ColdStartDetector.currentIntent!.type != ColdStartType.none) {
+        Get.offAllNamed(RouteHelper.getSplashRoute());
+      } else {
+        Get.offAllNamed(RouteHelper.getDashboardRoute());
+      }
     } else {
       Get.offAllNamed(RouteHelper.getLoginRoute());
     }
@@ -87,15 +108,18 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
       bool micPermanentlyDenied = await Permission.microphone.isPermanentlyDenied;
       bool notifPermanentlyDenied = await Permission.notification.isPermanentlyDenied;
       
-      if (cameraPermanentlyDenied || micPermanentlyDenied || notifPermanentlyDenied) {
+      if (cameraPermanentlyDenied ||
+          micPermanentlyDenied ||
+          notifPermanentlyDenied ||
+          (!isNotificationGranted && GetPlatform.isAndroid)) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Some permissions are permanently denied. Please enable them in settings.'.tr),
+              content: Text('Some permissions are disabled. Please enable them in settings.'.tr),
               action: SnackBarAction(
                 label: 'Settings'.tr,
                 onPressed: () {
-                  openAppSettings();
+                  AppPermissionService.openSettings();
                 },
               ),
             ),

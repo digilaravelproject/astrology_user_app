@@ -16,6 +16,7 @@ import 'package:astro_user/core/services/fcm_notification_service.dart';
 import 'package:astro_user/features/chat_assistance/presentation/pages/chat_assistance_screen.dart';
 import 'package:astro_user/features/chat_assistance/presentation/bindings/chat_assistance_binding.dart';
 import 'package:astro_user/features/chat_assistance/presentation/controllers/chat_assistance_controller.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 
 /// Top-level function required by flutter_local_notifications for background
 /// notification tap handling (Android only). Must be annotated with
@@ -92,8 +93,11 @@ class LocalNotificationService {
             isVisible = Get.find<CallController>().isCallScreenVisible;
           }
           if (!isVisible) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              Get.toNamed(AppRoutes.callScreen);
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
+              final allowed = await AppPermissionService.ensureMicrophonePermission();
+              if (allowed) {
+                Get.toNamed(AppRoutes.callScreen);
+              }
             });
           }
         } else if (FloatingChatBubble.onTapCallback != null) {
@@ -278,18 +282,7 @@ class LocalNotificationService {
           enableVibration: false,
         ),
       );
-      // requestNotificationsPermission must be guarded — it throws a
-      // NullPointerException if called before the Android context is fully
-      // ready (e.g. in a background isolate or during a cold-start restart).
-      try {
-        Future.delayed(const Duration(milliseconds: 300), () {
-          androidPlugin.requestNotificationsPermission().catchError((e) {
-            debugPrint('[LocalNotificationService] requestNotificationsPermission failed: $e');
-          });
-        });
-      } catch (e) {
-        debugPrint('[LocalNotificationService] requestNotificationsPermission skipped (context not ready): $e');
-      }
+      // Notification permission is requested strictly on PermissionScreen (not during initApp).
     }
   }
 

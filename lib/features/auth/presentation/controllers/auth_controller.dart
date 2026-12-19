@@ -10,6 +10,7 @@ import 'package:astro_user/features/auth/data/datasources/auth_service.dart';
 import 'package:astro_user/core/services/network/response_model.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'package:astro_user/core/services/fcm_notification_service.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/core/services/foreground_task_service.dart';
 
 
@@ -209,7 +210,13 @@ class AuthController extends GetxController {
         if (user.profileCompleted == true) {
           Get.find<WebSocketService>().connect(isExplicitUserLogin: true);
           FCMNotificationService.registerDeviceToken(null);
-          Get.offAllNamed(RouteHelper.getDashboardRoute());
+          final hasPerms =
+              await AppPermissionService.areStartupPermissionsGranted();
+          Get.offAllNamed(
+            hasPerms
+                ? RouteHelper.getDashboardRoute()
+                : RouteHelper.getPermissionRoute(),
+          );
         } else {
           // Still connect if they successfully logged in, even if profile is pending
           Get.find<WebSocketService>().connect(isExplicitUserLogin: true);
@@ -275,7 +282,13 @@ class AuthController extends GetxController {
         }
 
         CustomSnackbar.showSuccess('Profile updated successfully');
-        Get.offAllNamed(RouteHelper.getDashboardRoute());
+        final hasPerms =
+            await AppPermissionService.areStartupPermissionsGranted();
+        Get.offAllNamed(
+          hasPerms
+              ? RouteHelper.getDashboardRoute()
+              : RouteHelper.getPermissionRoute(),
+        );
       } else {
         CustomSnackbar.showError('Failed to update profile');
       }

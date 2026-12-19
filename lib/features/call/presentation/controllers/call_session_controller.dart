@@ -26,8 +26,6 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
   final RxString status = 'idle'.obs;
   final RxInt durationSeconds = 0.obs;
 
-  bool isMuted = false;
-  bool isSpeakerOn = false;
   bool isCallScreenVisible = false;
   bool isAcceptedLocally = false;
   bool isPackageCall = false;
@@ -200,7 +198,8 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
             int.tryParse(data['id']?.toString() ?? '');
         if (incomingId != null && (sessionId == null || sessionId == 0 || incomingId == sessionId)) {
           handleCallEnded(data);
-        } else if (sessionId != null && sessionId! > 0) {
+        } else if (incomingId == null && sessionId != null && sessionId! > 0) {
+          // Keep hangup fallback for events that omit session_id (e.g. ForegroundTaskService hangup)
           handleCallEnded(data);
         }
       }
@@ -448,7 +447,11 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
             status.value == 'ringing' ||
             status.value == 'waiting';
         if (!startedNewSession && Get.isRegistered<LiveController>()) {
-          Get.find<LiveController>().isAudioOn.value = true;
+          final liveCtrl = Get.find<LiveController>();
+          final activeLive = liveCtrl.currentSession.value;
+          liveCtrl.isAudioOn.value = activeLive != null &&
+              activeLive.isBroadcasting &&
+              activeLive.isAudioOn;
         }
       } catch (e) {
         Logger.e('CallSessionController: Error during async cleanUp -> $e');

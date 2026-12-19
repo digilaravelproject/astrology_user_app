@@ -139,6 +139,7 @@ class ColdStartDetector {
           data['chat_session_id']?.toString() ??
           data['call_session_id']?.toString() ??
           data['live_session_id']?.toString() ??
+          data['sessionId']?.toString() ??
           data['chat_assistance_session_id']?.toString() ??
           data['id']?.toString() ?? '';
       final int? sId = int.tryParse(rawSessionId);

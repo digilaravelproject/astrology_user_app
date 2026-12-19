@@ -8,6 +8,7 @@ import 'package:astro_user/features/splash/data/datasources/splash_service.dart'
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'package:astro_user/core/services/fcm_notification_service.dart';
 import 'package:astro_user/core/services/cold_start_detector.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/core/bindings/initial_bindings.dart';
 import 'package:astro_user/features/call/presentation/controllers/call_controller.dart';
 import 'package:astro_user/features/chat/presentation/pages/chat_screen.dart';
@@ -15,7 +16,6 @@ import 'package:astro_user/features/chat/presentation/bindings/chat_binding.dart
 import 'package:astro_user/features/live/presentation/pages/live_room_screen.dart';
 import 'package:astro_user/features/chat_assistance/presentation/pages/chat_assistance_screen.dart';
 import 'package:astro_user/features/chat_assistance/presentation/bindings/chat_assistance_binding.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 class SplashController extends GetxController {
   final SplashService _splashService;
@@ -39,6 +39,17 @@ class SplashController extends GetxController {
       final isLoggedIn = SharedPrefs.getBool(AppConstants.isLoggedIn) ?? false;
 
       if (isLoggedIn && intent != null && intent.type != ColdStartType.none) {
+        final bool requiresMic = intent.type == ColdStartType.call;
+        final bool hasRequiredPerm = requiresMic
+            ? await AppPermissionService.isMicrophoneGranted()
+            : await AppPermissionService.areStartupPermissionsGranted();
+
+        if (!hasRequiredPerm) {
+          print('[SPLASH] Cold-start intent (${intent.type}) deferred — required permissions missing. Preserving intent for PermissionScreen.');
+          Get.offAllNamed(RouteHelper.getPermissionRoute());
+          return;
+        }
+
         print('[SPLASH] Cold-start communication intent detected: ${intent.type} (sessionId=${intent.sessionId}). Executing ZERO-LAG fast path.');
         ColdStartDetector.currentIntent = null; // consume
 
@@ -78,12 +89,11 @@ class SplashController extends GetxController {
         await Future.delayed(const Duration(seconds: 2));
       }
 
-      // Check permissions
-      bool cameraGranted = await Permission.camera.isGranted;
-      bool micGranted = await Permission.microphone.isGranted;
-      bool notifGranted = await Permission.notification.isGranted;
+      // Check permissions (single source of truth)
+      final bool startupPermsGranted =
+          await AppPermissionService.areStartupPermissionsGranted();
 
-      if (cameraGranted && micGranted && notifGranted) {
+      if (startupPermsGranted) {
         if (isReady) {
           // Check if user is logged in
           if (isLoggedIn) {
@@ -125,7 +135,8 @@ class SplashController extends GetxController {
       print('[SPLASH] Error during initialization: $e');
       final isLoggedIn = SharedPrefs.getBool(AppConstants.isLoggedIn) ?? false;
       if (isLoggedIn) {
-        Get.offAllNamed(RouteHelper.getDashboardRoute());
+        // Fail closed: route to PermissionScreen instead of bypassing straight to Dashboard
+        Get.offAllNamed(RouteHelper.getPermissionRoute());
       } else {
         Get.offAllNamed(RouteHelper.getLoginRoute());
       }

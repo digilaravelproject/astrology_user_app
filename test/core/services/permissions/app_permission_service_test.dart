@@ -1,0 +1,224 @@
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+class _FakePermissionGateway implements AppPermissionGateway {
+  final Map<Permission, bool> granted;
+  final Map<Permission, bool> permanentlyDenied;
+  final Map<Permission, PermissionStatus> requestResult;
+  final bool throwOnCheck;
+  final bool throwOnRequest;
+  int requestCalls = 0;
+  int requestMultipleCalls = 0;
+  int openSettingsCalls = 0;
+
+  _FakePermissionGateway({
+    Map<Permission, bool>? granted,
+    Map<Permission, bool>? permanentlyDenied,
+    Map<Permission, PermissionStatus>? requestResult,
+    this.throwOnCheck = false,
+    this.throwOnRequest = false,
+  })  : granted = Map<Permission, bool>.from(granted ?? {}),
+        permanentlyDenied = Map<Permission, bool>.from(permanentlyDenied ?? {}),
+        requestResult = Map<Permission, PermissionStatus>.from(requestResult ?? {});
+
+  @override
+  Future<bool> isGranted(Permission permission) async {
+    if (throwOnCheck) throw Exception('OS permission check failed');
+    return granted[permission] ?? false;
+  }
+
+  @override
+  Future<bool> isPermanentlyDenied(Permission permission) async {
+    if (throwOnCheck) throw Exception('OS permanentlyDenied check failed');
+    return permanentlyDenied[permission] ?? false;
+  }
+
+  @override
+  Future<PermissionStatus> request(Permission permission) async {
+    requestCalls++;
+    if (throwOnRequest) throw Exception('OS permission request failed');
+    final status = requestResult[permission] ?? PermissionStatus.denied;
+    if (status.isGranted) {
+      granted[permission] = true;
+    } else if (status.isPermanentlyDenied) {
+      permanentlyDenied[permission] = true;
+    }
+    return status;
+  }
+
+  @override
+  Future<Map<Permission, PermissionStatus>> requestMultiple(
+    List<Permission> permissions,
+  ) async {
+    requestMultipleCalls++;
+    if (throwOnRequest) throw Exception('OS requestMultiple failed');
+    final results = <Permission, PermissionStatus>{};
+    for (final p in permissions) {
+      final status = requestResult[p] ?? PermissionStatus.denied;
+      results[p] = status;
+      if (status.isGranted) {
+        granted[p] = true;
+      } else if (status.isPermanentlyDenied) {
+        permanentlyDenied[p] = true;
+      }
+    }
+    return results;
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    openSettingsCalls++;
+    return true;
+  }
+}
+
+void main() {
+  tearDown(() {
+    AppPermissionService.setGatewayForTesting(null);
+  });
+
+  group('AppPermissionService (astro_user)', () {
+    test('areStartupPermissionsGranted returns true only when camera, mic, and notification are granted', () async {
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(
+          granted: {
+            Permission.camera: true,
+            Permission.microphone: true,
+            Permission.notification: true,
+          },
+        ),
+      );
+      expect(await AppPermissionService.areStartupPermissionsGranted(), isTrue);
+
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(
+          granted: {
+            Permission.camera: true,
+            Permission.microphone: false,
+            Permission.notification: true,
+          },
+        ),
+      );
+      expect(await AppPermissionService.areStartupPermissionsGranted(), isFalse);
+    });
+
+    test('areStartupPermissionsGranted fails closed on exception', () async {
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(throwOnCheck: true),
+      );
+      expect(await AppPermissionService.areStartupPermissionsGranted(), isFalse);
+    });
+
+    test('isMicrophoneGranted returns OS status and fails closed on error', () async {
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(granted: {Permission.microphone: true}),
+      );
+      expect(await AppPermissionService.isMicrophoneGranted(), isTrue);
+
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(throwOnCheck: true),
+      );
+      expect(await AppPermissionService.isMicrophoneGranted(), isFalse);
+    });
+
+    test('ensureMicrophonePermission returns immediately when already granted', () async {
+      final gw = _FakePermissionGateway(granted: {Permission.microphone: true});
+      AppPermissionService.setGatewayForTesting(gw);
+
+      final allowed = await AppPermissionService.ensureMicrophonePermission(
+        showFeedback: false,
+      );
+      expect(allowed, isTrue);
+      expect(gw.requestCalls, 0);
+      expect(gw.openSettingsCalls, 0);
+    });
+
+    test('ensureMicrophonePermission requests OS prompt and allows when granted', () async {
+      final gw = _FakePermissionGateway(
+        granted: {Permission.microphone: false},
+        requestResult: {Permission.microphone: PermissionStatus.granted},
+      );
+      AppPermissionService.setGatewayForTesting(gw);
+
+      final allowed = await AppPermissionService.ensureMicrophonePermission(
+        showFeedback: false,
+      );
+      expect(allowed, isTrue);
+      expect(gw.requestCalls, 1);
+      expect(gw.openSettingsCalls, 0);
+    });
+
+    test('ensureMicrophonePermission blocks on soft deny without auto-opening settings', () async {
+      final gw = _FakePermissionGateway(
+        granted: {Permission.microphone: false},
+        requestResult: {Permission.microphone: PermissionStatus.denied},
+      );
+      AppPermissionService.setGatewayForTesting(gw);
+
+      final allowed = await AppPermissionService.ensureMicrophonePermission(
+        showFeedback: false,
+      );
+      expect(allowed, isFalse);
+      expect(gw.requestCalls, 1);
+      expect(gw.openSettingsCalls, 0);
+    });
+
+    test('ensureMicrophonePermission fails closed on exception', () async {
+      final gw = _FakePermissionGateway(throwOnRequest: true);
+      AppPermissionService.setGatewayForTesting(gw);
+
+      final allowed = await AppPermissionService.ensureMicrophonePermission(
+        showFeedback: false,
+      );
+      expect(allowed, isFalse);
+      expect(gw.openSettingsCalls, 0);
+    });
+
+    test('ensureCameraAndMicPermissions handles camera granted & mic denied explicitly', () async {
+      final gw = _FakePermissionGateway(
+        granted: {Permission.camera: true, Permission.microphone: false},
+        requestResult: {Permission.microphone: PermissionStatus.denied},
+      );
+      AppPermissionService.setGatewayForTesting(gw);
+
+      final result = await AppPermissionService.ensureCameraAndMicPermissions(
+        requireMic: true,
+        showFeedback: false,
+      );
+      expect(result.cameraGranted, isTrue);
+      expect(result.micGranted, isFalse);
+      expect(result.allGranted, isFalse);
+      expect(result.hasAnyPermanentlyDenied, isFalse);
+    });
+
+    test('ensureCameraAndMicPermissions detects permanentlyDenied and fails closed on exception', () async {
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(
+          granted: {Permission.camera: false, Permission.microphone: false},
+          requestResult: {
+            Permission.camera: PermissionStatus.permanentlyDenied,
+            Permission.microphone: PermissionStatus.granted,
+          },
+        ),
+      );
+      final permResult = await AppPermissionService.ensureCameraAndMicPermissions(
+        requireMic: true,
+        showFeedback: false,
+      );
+      expect(permResult.cameraGranted, isFalse);
+      expect(permResult.cameraPermanentlyDenied, isTrue);
+      expect(permResult.allGranted, isFalse);
+
+      AppPermissionService.setGatewayForTesting(
+        _FakePermissionGateway(throwOnCheck: true),
+      );
+      final errResult = await AppPermissionService.ensureCameraAndMicPermissions(
+        requireMic: true,
+        showFeedback: false,
+      );
+      expect(errResult.failed, isTrue);
+      expect(errResult.allGranted, isFalse);
+    });
+  });
+}

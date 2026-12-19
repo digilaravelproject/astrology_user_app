@@ -217,54 +217,8 @@ class FCMNotificationService {
 
     // 6. Cold Start / Initial Message Handler
     // When the app is KILLED and user taps the notification, GetX routes are not
-    // ready yet. We store the intent in a static field.
-    // SplashController reads it AFTER navigation to Dashboard and then opens
-    // the target screen.
-    _firebaseMessaging.getInitialMessage().then((RemoteMessage? message) {
-      if (message != null) {
-        debugPrint('[FCMNotificationService] Cold-start notification detected: ${message.data}');
-        final data = message.data;
-        final type = data['type']?.toString().toLowerCase();
-        final screen = data['screen']?.toString().toUpperCase();
-        final notifType = data['notification_type']?.toString().toLowerCase();
-
-        final bool isLive = type == 'live_stream' ||
-            type == 'live' ||
-            type == 'live_session' ||
-            screen == 'LIVE_STREAM_SCREEN' ||
-            screen == 'LIVE_SESSION_SCREEN' ||
-            notifType == 'live_session' ||
-            notifType == 'live_stream' ||
-            notifType == 'live';
-
-        final bool isChatAssistance = type == 'assistance_chat' || screen == 'ASSISTANCE_CHAT_SCREEN' || 
-            notifType == 'assistance_chat' || type == 'chat_assistance';
-
-        if (isLive) {
-          // Try every possible session_id key the backend might send
-          final sessionIdStr = data['session_id']?.toString() ??
-              data['live_session_id']?.toString() ??
-              data['sessionId']?.toString() ??
-              data['id']?.toString();
-          pendingLiveSessionId = int.tryParse(sessionIdStr ?? '');
-          pendingNotificationData = Map<String, dynamic>.from(data);
-          debugPrint('[FCMNotificationService] Cold-start: pendingLiveSessionId=$pendingLiveSessionId  data=$data');
-          
-          // Fallback: aggressively try to navigate after splash screen duration
-          // just in case DashboardScreen missed it.
-          // Note: Removed the forced Future.delayed navigation because navigating
-          // in the background causes WebRTC (LiveRoomScreen) to crash the Impeller context.
-          // Consumption is strictly handled by DashboardScreen's WidgetsBindingObserver.
-        } else if (isChatAssistance) {
-          pendingNotificationData = Map<String, dynamic>.from(data);
-          debugPrint('[FCMNotificationService] Cold-start: pendingNotificationData=$pendingNotificationData');
-        } else {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            handleNotificationClick(data);
-          });
-        }
-      }
-    });
+    // 6. Cold-start getInitialMessage() is owned exclusively by ColdStartDetector.detect()
+    //    (called in initApp) to prevent duplicate dispatch races with SplashController.
   }
 
   /// Navigate to pending live session — called after a safe delay so the

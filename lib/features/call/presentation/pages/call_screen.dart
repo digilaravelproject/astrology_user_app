@@ -358,7 +358,7 @@ class _CallScreenState extends State<CallScreen> {
         _showSingleEndDialog(context);
       }
     } else {
-      // Normal (non-package) call
+      // Normal (non-package) call — cancelCall()/endCall() handle screen dismissal safely.
       if (controller.status.value == 'ringing' || 
           controller.status.value == 'dialing' || 
           controller.status.value == 'waiting') {
@@ -366,7 +366,6 @@ class _CallScreenState extends State<CallScreen> {
       } else {
         controller.endCall();
       }
-      Get.back();
     }
   }
 

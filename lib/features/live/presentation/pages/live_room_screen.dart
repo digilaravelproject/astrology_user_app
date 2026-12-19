@@ -27,6 +27,7 @@ import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/features/astrologers/presentation/bindings/astrologers_binding.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:astro_user/core/services/foreground_task_service.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
 
 class LiveRoomScreen extends StatefulWidget {
@@ -347,13 +348,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       
     } catch (e) {
       debugPrint('[LIVE] LiveKit connection error: $e');
-      _disconnectLiveKit();
+      await _disconnectLiveKit();
     } finally {
       _isConnectingLiveKit = false;
     }
   }
 
-  void _disconnectLiveKit() async {
+  Future<void> _disconnectLiveKit() async {
     final hadRoom = _room != null;
     AudioDebugLogger.instance.logAsync(
       'LiveKit',
@@ -393,7 +394,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _sessionWorker?.dispose();
     _mediaWorker?.dispose();
     _commentWorker?.dispose();
-    _disconnectLiveKit();
+    unawaited(_disconnectLiveKit());
     _liveController.leaveSession(widget.sessionId);
     _commentController.dispose();
     try {
@@ -1068,7 +1069,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                   final originalRate = detailed?.originalCallRatePerMinute ?? astrologer.originalCallRatePerMinute;
                                   
                                   return GestureDetector(
-                                    onTap: () {
+                                    onTap: () async {
                                       if (session.isOnCall) {
                                         CustomSnackbar.showInfo("Astrologer is currently busy on another call.");
                                         return;
@@ -1079,6 +1080,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                           CustomSnackbar.showInfo("Call is already in progress.");
                                           return;
                                         }
+                                        final hasMicPermission =
+                                            await AppPermissionService.ensureMicrophonePermission(
+                                          context: mounted ? context : null,
+                                        );
+                                        if (!hasMicPermission) return;
                                         final provId = detailed?.userId ?? astrologer.userId ?? astrologer.id;
                                         callWebRTC.initiateLiveCall(
                                           providerId: provId,

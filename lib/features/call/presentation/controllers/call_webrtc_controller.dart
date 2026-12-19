@@ -5,6 +5,7 @@ import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/core/services/network/api_client.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'package:astro_user/core/services/local_notification_service.dart';
+import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/core/utils/logger.dart';
 import 'package:astro_user/core/utils/custom_snackbar.dart';
 import 'package:astro_user/features/call/presentation/widgets/floating_call_bubble.dart';
@@ -25,6 +26,23 @@ class CallWebRTCController extends GetxController {
   var isInitiatingLiveCall = false.obs;
   bool _isCheckingCurrentSession = false;
 
+  void _popCallScreenIfVisible(bool wasCallScreenVisible) {
+    if (wasCallScreenVisible ||
+        Get.currentRoute == '/CallScreen' ||
+        Get.currentRoute == '/call-screen' ||
+        Get.currentRoute == '/call' ||
+        Get.currentRoute == AppRoutes.callScreen) {
+      if (Get.isDialogOpen ?? false) Get.back();
+      if (Get.previousRoute.isNotEmpty &&
+          Get.previousRoute != '/' &&
+          Get.previousRoute != AppRoutes.splash) {
+        Get.back();
+      } else {
+        Get.offAllNamed(RouteHelper.getDashboardRoute());
+      }
+    }
+  }
+
   Future<void> initiateLiveCall({
     required int providerId,
     required String providerName,
@@ -32,6 +50,12 @@ class CallWebRTCController extends GetxController {
     required int liveSessionId,
   }) async {
     try {
+      final hasMicPermission =
+          await AppPermissionService.ensureMicrophonePermission();
+      if (!hasMicPermission) {
+        return;
+      }
+
       _orchestrator.session.isSummaryShown = false;
       _orchestrator.session.providerId = providerId;
       _orchestrator.session.providerName = providerName;
@@ -110,9 +134,13 @@ class CallWebRTCController extends GetxController {
         }
       }
     } catch (e) {
+      Logger.e('CallWebRTCController: initiateLiveCall error -> $e');
       isInitiatingLiveCall.value = false;
       _orchestrator.status.value = 'idle';
       _orchestrator.session.cleanUp();
+      CustomSnackbar.showError(
+        'Could not start call audio. Please check microphone permission and try again.',
+      );
     }
   }
 
@@ -123,6 +151,16 @@ class CallWebRTCController extends GetxController {
     bool isPackageSession = false,
   }) async {
     try {
+      final hasMicPermission =
+          await AppPermissionService.ensureMicrophonePermission();
+      if (!hasMicPermission) {
+        _orchestrator.status.value = 'idle';
+        final wasVisible = _orchestrator.isCallScreenVisible;
+        _orchestrator.session.cleanUp();
+        if (wasVisible) Get.back();
+        return;
+      }
+
       _orchestrator.session.isSummaryShown = false;
       _orchestrator.session.providerId = providerId;
       _orchestrator.session.providerName = providerName;
@@ -197,10 +235,14 @@ class CallWebRTCController extends GetxController {
         }
       }
     } catch (e) {
+      Logger.e('CallWebRTCController: initiateCall error -> $e');
       _orchestrator.status.value = 'idle';
       final wasVisible = _orchestrator.isCallScreenVisible;
       _orchestrator.session.cleanUp();
       if (wasVisible) Get.back();
+      CustomSnackbar.showError(
+        'Could not start call audio. Please check microphone permission and try again.',
+      );
     }
   }
 
@@ -240,7 +282,14 @@ class CallWebRTCController extends GetxController {
   }
 
   Future<void> endCall() async {
-    if (_orchestrator.sessionId == null) return;
+    if (_orchestrator.sessionId == null) {
+      final wasCallScreenVisible = _orchestrator.isCallScreenVisible;
+      _orchestrator.session.isSwitchingChannel = false;
+      _orchestrator.session.cleanUp();
+      FloatingCallBubble.dismiss(stopForegroundService: true);
+      _popCallScreenIfVisible(wasCallScreenVisible);
+      return;
+    }
     try {
       // Unified endpoint: POST /call/{sessionId}/end
       // Backend auto-detects session_type (normal/prepaid) and settles billing accordingly
@@ -251,37 +300,31 @@ class CallWebRTCController extends GetxController {
       );
       if (response.isSuccess) {
         _orchestrator.session.isSwitchingChannel = false;
-        if (_orchestrator.session.isSummaryShown) return;
+        if (_orchestrator.session.isSummaryShown) {
+          _popCallScreenIfVisible(_orchestrator.isCallScreenVisible);
+          return;
+        }
         _orchestrator.session.isSummaryShown = true;
         _orchestrator.status.value = 'completed';
         
         final wasCallScreenVisible = _orchestrator.isCallScreenVisible;
         _orchestrator.session.cleanUp();
         FloatingCallBubble.dismiss(stopForegroundService: true);
-        if (wasCallScreenVisible || Get.currentRoute == '/CallScreen' || Get.currentRoute == '/call-screen' || Get.currentRoute == '/call' || Get.currentRoute == AppRoutes.callScreen) {
-          if (Get.isDialogOpen ?? false) Get.back();
-          if (Get.previousRoute.isNotEmpty && Get.previousRoute != '/' && Get.previousRoute != AppRoutes.splash) {
-            Get.back();
-          } else {
-            Get.offAllNamed(RouteHelper.getDashboardRoute());
-          }
-        }
+        _popCallScreenIfVisible(wasCallScreenVisible);
       } else {
         _orchestrator.session.isSwitchingChannel = false;
         final wasCallScreenVisible = _orchestrator.isCallScreenVisible;
         _orchestrator.session.cleanUp();
         FloatingCallBubble.dismiss(stopForegroundService: true);
-        if (wasCallScreenVisible || Get.currentRoute == '/CallScreen' || Get.currentRoute == '/call-screen' || Get.currentRoute == '/call' || Get.currentRoute == AppRoutes.callScreen) {
-          if (Get.isDialogOpen ?? false) Get.back();
-          if (Get.previousRoute.isNotEmpty && Get.previousRoute != '/' && Get.previousRoute != AppRoutes.splash) {
-            Get.back();
-          } else {
-            Get.offAllNamed(RouteHelper.getDashboardRoute());
-          }
-        }
+        _popCallScreenIfVisible(wasCallScreenVisible);
       }
     } catch (e) {
+      Logger.e('CallWebRTCController: endCall error -> $e');
+      final wasCallScreenVisible = _orchestrator.isCallScreenVisible;
+      _orchestrator.session.isSwitchingChannel = false;
       _orchestrator.session.cleanUp();
+      FloatingCallBubble.dismiss(stopForegroundService: true);
+      _popCallScreenIfVisible(wasCallScreenVisible);
     }
   }
 
@@ -305,7 +348,10 @@ class CallWebRTCController extends GetxController {
     _orchestrator.durationSeconds.value = 0;
 
     final acceptedMillis = DateTime.now().millisecondsSinceEpoch;
-    LocalNotificationService.cancelIncomingCallNotification(_orchestrator.sessionId!);
+    final currentSid = _orchestrator.sessionId;
+    if (currentSid != null && currentSid > 0) {
+      LocalNotificationService.cancelIncomingCallNotification(currentSid);
+    }
     _orchestrator.session.startCallTimer(startedAtMillis: acceptedMillis);
     _orchestrator.session.showOngoingNotification(startedAtMillis: acceptedMillis);
 
@@ -372,22 +418,34 @@ class CallWebRTCController extends GetxController {
             
             if (sessionStatus == 'ongoing') {
               final startedAtStr = session['started_at']?.toString();
+              int? startedAtMillis;
               if (startedAtStr != null) {
                 final startedAt = DateTime.tryParse(startedAtStr)?.toLocal();
                 if (startedAt != null) {
+                  startedAtMillis = startedAt.millisecondsSinceEpoch;
                   _orchestrator.durationSeconds.value = DateTime.now().difference(startedAt).inSeconds;
-                  _orchestrator.session.startCallTimer(startedAtMillis: startedAt.millisecondsSinceEpoch);
-                  _orchestrator.session.showOngoingNotification(startedAtMillis: startedAt.millisecondsSinceEpoch);
+                  _orchestrator.session.startCallTimer(startedAtMillis: startedAtMillis);
                 }
               }
-              
-              final answer = session['answer']?.toString() ?? session['answer_sdp']?.toString();
-              if (answer != null && answer.isNotEmpty) {
-                if (_orchestrator.webrtcService.peerConnection == null &&
-                    !_orchestrator.webrtcService.isStreamInitializing) {
-                  await _orchestrator.webrtcService.createOffer(_orchestrator.sessionId!);
-                  await _orchestrator.webrtcService.setRemoteAnswer(answer);
-                  _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value);
+
+              final hasMic = await AppPermissionService.isMicrophoneGranted();
+              if (hasMic) {
+                if (startedAtMillis != null) {
+                  _orchestrator.session.showOngoingNotification(startedAtMillis: startedAtMillis);
+                }
+                final answer = session['answer']?.toString() ?? session['answer_sdp']?.toString();
+                if (answer != null && answer.isNotEmpty) {
+                  if (_orchestrator.webrtcService.peerConnection == null &&
+                      !_orchestrator.webrtcService.isStreamInitializing) {
+                    await _orchestrator.webrtcService.createOffer(_orchestrator.sessionId!);
+                    await _orchestrator.webrtcService.setRemoteAnswer(answer);
+                    _orchestrator.webrtcService.toggleSpeaker(_orchestrator.isSpeakerOn.value);
+                  }
+                }
+              } else {
+                Logger.w('CallWebRTCController: Mic permission missing during active call resume.');
+                if (_orchestrator.isCallScreenVisible) {
+                  await AppPermissionService.ensureMicrophonePermission();
                 }
               }
 
