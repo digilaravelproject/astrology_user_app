@@ -7,7 +7,6 @@ import 'package:astro_user/core/constants/app_constants.dart';
 import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/core/services/network/api_client.dart';
 import 'package:astro_user/core/services/webrtc/native_audio_router.dart';
-import 'package:astro_user/core/services/foreground_task_service.dart';
 import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
 import 'package:astro_user/core/utils/logger.dart';
 
@@ -641,6 +640,18 @@ class WebRTCService {
   }
 
   Future<void> _applySpeakerRoute(bool isSpeakerOn, {bool force = false}) async {
+    if (Platform.isAndroid &&
+        !hasActiveResources &&
+        _activeSessionId == null &&
+        peerConnection == null &&
+        localStream == null) {
+      AudioDebugLogger.instance.logAsync(
+        'WebRTCService',
+        'toggleSpeaker_ignored_idle',
+        extra: {'speaker': isSpeakerOn, 'force': force},
+      );
+      return;
+    }
     if (!force && _speakerConfigured && currentSpeakerState == isSpeakerOn) {
       return;
     }
@@ -1018,19 +1029,19 @@ class WebRTCService {
     }
   }
 
-  Future<void> dispose() async {
+  Future<void> dispose({int? fallbackSessionId}) async {
     if (_isDisposing) {
       if (_disposeCompleter != null && !_disposeCompleter!.isCompleted) {
         await _disposeCompleter!.future;
       }
       return;
     }
-    if (!hasActiveResources) return;
+    if (!hasActiveResources && fallbackSessionId == null) return;
     _isDisposing = true;
     final disposeCompleter = Completer<void>();
     _disposeCompleter = disposeCompleter;
     try {
-      final closedSessionId = _activeSessionId;
+      final closedSessionId = _activeSessionId ?? fallbackSessionId;
       AudioDebugLogger.instance.logAsync(
         'WebRTCService',
         'dispose_start',
@@ -1045,12 +1056,8 @@ class WebRTCService {
       // 1-2. Stop and dispose all local/remote tracks and peer connection FIRST
       await _disposeMediaAndPeerConnection();
 
-      // 3. Stop foreground task service
-      try {
-        ForegroundTaskService.stopService();
-      } catch (_) {}
-
-      // 4. Reset audio route LAST so C++ WebRTC destructor cannot re-assert MODE_IN_COMMUNICATION
+      // 3. Reset audio route LAST so C++ WebRTC destructor cannot re-assert MODE_IN_COMMUNICATION.
+      // ForegroundTaskService.stopService() is awaited by CallSessionController.cleanUp().
       if (Platform.isAndroid) {
         await NativeAudioRouter.resetAudioRoute();
       } else {

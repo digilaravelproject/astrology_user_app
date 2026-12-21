@@ -1314,6 +1314,10 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
           return InkWell(
             onTap: () {
               if (_astrologer != null) {
+                if (!Get.isRegistered<WalletController>()) {
+                  CustomSnackbar.showInfo('Please wait while wallet loads...');
+                  return;
+                }
                 final walletController = Get.find<WalletController>();
                 final double currentBalance = double.tryParse(walletController.balance) ?? 0.0;
                 final double giftPrice = double.tryParse(gift.price.toString()) ?? 0.0;
@@ -1556,10 +1560,13 @@ class _AstrologerDetailScreenState extends State<AstrologerDetailScreen> {
                 child: const Icon(Icons.info_outline, size: 16, color: Colors.grey),
               ),
               const Spacer(),
-              Obx(() {
-                final walletController = Get.find<WalletController>();
-                return AppText('₹ ${walletController.balance}', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primaryColor);
-              }),
+              if (Get.isRegistered<WalletController>())
+                Obx(() {
+                  final walletController = Get.find<WalletController>();
+                  return AppText('₹ ${walletController.balance}', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primaryColor);
+                })
+              else
+                AppText('₹ 0', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primaryColor),
             ],
           ),
           const SizedBox(height: 32),

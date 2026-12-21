@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
 import 'package:astro_user/core/services/webrtc/webrtc_service.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'call_session_controller.dart';
@@ -49,6 +50,22 @@ class CallController extends GetxController {
   }
 
   void toggleSpeaker() {
+    final s = status.value;
+    final hasActiveCall = sessionId != null ||
+        webrtcService.hasActiveResources ||
+        (s != 'idle' &&
+            s != 'completed' &&
+            s != 'cancelled' &&
+            s != 'rejected' &&
+            s != 'missed');
+    if (!hasActiveCall) {
+      AudioDebugLogger.instance.logAsync(
+        'CallController',
+        'toggleSpeaker_ignored_idle',
+        extra: {'status': s},
+      );
+      return;
+    }
     isSpeakerOn.value = !isSpeakerOn.value;
     webrtcService.toggleSpeaker(isSpeakerOn.value, force: true);
   }

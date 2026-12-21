@@ -439,7 +439,7 @@ class CallSessionController extends GetxController with WidgetsBindingObserver {
     unawaited(() async {
       try {
         await stopRingtone();
-        await _orchestrator.webrtcService.dispose();
+        await _orchestrator.webrtcService.dispose(fallbackSessionId: sid);
         await ForegroundTaskService.stopService();
         final startedNewSession = sessionId != null ||
             isAcceptedLocally ||

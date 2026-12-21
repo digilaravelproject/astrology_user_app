@@ -26,8 +26,30 @@ Future<void> initApp() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Initialize Crashlytics
-  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  // Initialize Crashlytics (avoid classifying transient image/network failures as FATAL crashes)
+  FlutterError.onError = (FlutterErrorDetails details) {
+    final errorString = details.exceptionAsString();
+    final bool isImageError = details.library == 'image resource service' ||
+        errorString.contains('CachedNetworkImageProvider') ||
+        errorString.contains('resolving an image codec');
+    final bool isNetworkError =
+        errorString.contains('HttpException') ||
+        errorString.contains('SocketException') ||
+        errorString.contains('ClientException') ||
+        errorString.contains('HandshakeException');
+    final bool isAssetError = errorString.contains('Unable to load asset');
+    final bool isUIWarning = errorString.contains('ListTile background');
+
+    if (isImageError) {
+      debugPrint('[ImageError] ${details.exceptionAsString()}');
+      return;
+    }
+    if (isNetworkError || isAssetError || isUIWarning) {
+      FirebaseCrashlytics.instance.recordFlutterError(details);
+    } else {
+      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+    }
+  };
 
   // Prevent grey error box on screen during widget build exceptions
   ErrorWidget.builder = (FlutterErrorDetails details) {
@@ -80,9 +102,10 @@ Future<void> initApp() async {
   // Initialize FCM Notification service (Foreground + Background + Terminated)
   await FCMNotificationService.initialize();
 
+  // Initialize non-breaking audio diagnostic logger BEFORE cold-start detection
+  // so early call/notification breadcrumbs are never missed.
+  await AudioDebugLogger.instance.init();
+
   // Detect any cold-start communication intent (Local Notification, FCM)
   await ColdStartDetector.detect();
-
-  // Initialize non-breaking audio diagnostic logger
-  await AudioDebugLogger.instance.init();
 }
