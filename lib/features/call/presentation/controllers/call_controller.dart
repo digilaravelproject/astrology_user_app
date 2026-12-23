@@ -39,6 +39,7 @@ class CallController extends GetxController {
   set isPackageCall(bool val) => session.isPackageCall = val;
   bool get isChatAlsoActive => session.isChatAlsoActive;
   RxInt get currentPingMs => webrtcService.currentPingMs;
+  RxBool get isMicSilencedBySystem => webrtcService.isMicSilencedBySystem;
   RxBool isMuted = false.obs;
   RxBool isSpeakerOn = false.obs;
 

@@ -61,6 +61,7 @@ class FloatingCallBubble {
     String? startedAt,
     required String status,
     required VoidCallback onTap,
+    bool allowStartForegroundService = true,
   }) async {
     _setupIsolatePort();
     
@@ -78,9 +79,7 @@ class FloatingCallBubble {
       DateTime? startedAtDate;
       if (startedAt != null && startedAt.isNotEmpty) {
         String isoUtc = startedAt.trim().replaceAll(' ', 'T');
-        if (!isoUtc.endsWith('Z') &&
-            !isoUtc.contains('+') &&
-            !isoUtc.contains('-')) {
+        if (!RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(isoUtc)) {
           isoUtc += 'Z';
         }
         startedAtDate = DateTime.tryParse(isoUtc)?.toLocal();
@@ -92,6 +91,7 @@ class FloatingCallBubble {
           title: 'Active Call with $name',
           type: 'Call',
           startedAt: startedAtDate,
+          allowStart: allowStartForegroundService,
         );
       }
 

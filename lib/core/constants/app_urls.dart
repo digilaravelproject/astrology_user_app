@@ -46,6 +46,7 @@ class AppUrls {
   // Astrologers & Matrimony
   // ==========================================
   static const String astrologers = '/user/astrologers';
+  static const String userReviews = '/user/reviews';
   static String getAstrologerDetails(int id) => '/user/astrologers/$id';
   static const String following = '/user/following';
   static String blockAstrologer(int id) => '/user/astrologers/$id/block';

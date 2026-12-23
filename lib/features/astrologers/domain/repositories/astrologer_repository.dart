@@ -36,7 +36,7 @@ class AstrologerRepository {
   }
 
   Future<ResponseModel> postReview(int astrologerId, int rating, String review) async {
-    return await apiClient.post('/api/v1/user/reviews', data: {
+    return await apiClient.post(AppUrls.userReviews, data: {
       'astrologer_id': astrologerId,
       'rating': rating,
       'review': review,
@@ -44,7 +44,7 @@ class AstrologerRepository {
   }
 
   Future<ResponseModel> getReviews(int astrologerId) async {
-    return await apiClient.get('/api/v1/user/reviews', queryParameters: {'astrologer_id': astrologerId});
+    return await apiClient.get(AppUrls.userReviews, queryParameters: {'astrologer_id': astrologerId});
   }
 
   Future<ResponseModel> followAstrologer(int id) async {

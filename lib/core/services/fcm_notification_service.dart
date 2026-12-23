@@ -98,11 +98,18 @@ class FCMNotificationService {
             type == 'call_dismissed' ||
             type == 'call_cancelled' ||
             type == 'call_rejected') {
-          LocalNotificationService.cancelOngoingCallNotification(parsedSessionId > 0 ? parsedSessionId : null);
-          FloatingCallBubble.dismiss(stopForegroundService: true);
-          try { ForegroundTaskService.stopService(); } catch (_) {}
-          if (Get.isRegistered<CallController>()) {
-            Get.find<CallController>().session.handleCallEnded(message.data);
+          final activeCallSid = Get.isRegistered<CallController>()
+              ? Get.find<CallController>().sessionId
+              : null;
+          final matchesActiveCall = activeCallSid == null ||
+              (parsedSessionId > 0 && parsedSessionId == activeCallSid);
+          if (matchesActiveCall) {
+            LocalNotificationService.cancelOngoingCallNotification(parsedSessionId > 0 ? parsedSessionId : null);
+            FloatingCallBubble.dismiss(stopForegroundService: true);
+            try { ForegroundTaskService.stopService(); } catch (_) {}
+            if (Get.isRegistered<CallController>()) {
+              Get.find<CallController>().session.handleCallEnded(message.data);
+            }
           }
           return;
         }

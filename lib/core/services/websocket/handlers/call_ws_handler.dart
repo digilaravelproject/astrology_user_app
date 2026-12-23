@@ -46,8 +46,11 @@ class CallWsHandler {
                   : (int.tryParse(session['id']?.toString() ?? '') ?? 0))
               : 0;
 
-      LocalNotificationService.cancelOngoingCallNotification(sessionId != 0 ? sessionId : null);
-      FloatingCallBubble.dismiss(stopForegroundService: true);
+      final activeBubbleSid = FloatingCallBubble.sessionId;
+      if (sessionId == 0 || activeBubbleSid == null || activeBubbleSid == sessionId) {
+        LocalNotificationService.cancelOngoingCallNotification(sessionId != 0 ? sessionId : null);
+        FloatingCallBubble.dismiss(stopForegroundService: true);
+      }
 
       if (sessionId != 0) {
         final String? reason = eventData['reason']?.toString();
@@ -79,8 +82,11 @@ class CallWsHandler {
                   : (int.tryParse(session['id']?.toString() ?? '') ?? 0))
               : 0;
 
-      LocalNotificationService.cancelOngoingCallNotification(sessionId);
-      FloatingCallBubble.dismiss(stopForegroundService: true);
+      final activeBubbleSid = FloatingCallBubble.sessionId;
+      if (sessionId == 0 || activeBubbleSid == null || activeBubbleSid == sessionId) {
+        LocalNotificationService.cancelOngoingCallNotification(sessionId);
+        FloatingCallBubble.dismiss(stopForegroundService: true);
+      }
 
       if (sessionId != 0) {
         WebSocketState.callSessionStatusUpdates[sessionId] = 'completed';
