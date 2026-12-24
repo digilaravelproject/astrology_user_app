@@ -24,7 +24,6 @@ class CallWsHandler {
         WebSocketState.callSessionStatusUpdates.refresh();
       }
       WebSocketState.callAcceptedData.value = eventData;
-      WebSocketState.callAcceptedData.refresh();
     } catch (e) {
       Logger.e('CallWsHandler: error handling CallAccepted -> $e');
     }
@@ -60,7 +59,6 @@ class CallWsHandler {
         WebSocketState.callDismissedSessionId.value = sessionId;
       }
       WebSocketState.callDismissedData.value = eventData;
-      WebSocketState.callDismissedData.refresh();
     } catch (e) {
       Logger.e('CallWsHandler: error handling CallDismissed -> $e');
     }
@@ -94,7 +92,6 @@ class CallWsHandler {
         WebSocketState.callEndedSessionId.value = sessionId;
       }
       WebSocketState.callEndedData.value = eventData;
-      WebSocketState.callEndedData.refresh();
     } catch (e) {
       Logger.e('CallWsHandler: error handling CallEnded -> $e');
     }
@@ -109,7 +106,6 @@ class CallWsHandler {
         eventData = Map<String, dynamic>.from(rawData);
       }
       WebSocketState.iceCandidateData.value = eventData;
-      WebSocketState.iceCandidateData.refresh();
     } catch (e) {
       Logger.e('CallWsHandler: error handling IceCandidateSent -> $e');
     }
@@ -124,7 +120,6 @@ class CallWsHandler {
         eventData = Map<String, dynamic>.from(rawData);
       }
       WebSocketState.sdpUpdateData.value = eventData;
-      WebSocketState.sdpUpdateData.refresh();
     } catch (e) {
       Logger.e('CallWsHandler: error handling WebRtcSdpUpdated -> $e');
     }

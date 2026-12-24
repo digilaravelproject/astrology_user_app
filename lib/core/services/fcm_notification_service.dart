@@ -70,16 +70,25 @@ class FCMNotificationService {
           }
         }
 
-        // If chat/call ended message arrives, immediately cancel ongoing timer notification & floating bubble
-        if (title.contains('Chat Ended') ||
-            title.contains('Cancelled') ||
-            type == 'chat_ended' ||
-            type == 'CHAT_ENDED' ||
-            type == 'session_ended' ||
-            type == 'chat_summary' ||
-            type?.toLowerCase() == 'chat_dismissed' ||
-            type?.toLowerCase() == 'chat_cancelled' ||
-            type?.toLowerCase() == 'chat_rejected') {
+        // Explicitly classify call vs chat so "Call Cancelled" never kills an active Chat session
+        final msgLowerType = (type ?? '').toLowerCase();
+        final lowerTitle = title.toLowerCase();
+        final isCallEvent = msgLowerType.startsWith('call_') ||
+            lowerTitle.contains('call') ||
+            message.data['entity_type']?.toString().toLowerCase() == 'call' ||
+            message.data['action']?.toString().toUpperCase() == 'DISMISS_CALL';
+
+        // If chat ended message arrives, immediately cancel ongoing timer notification & floating bubble
+        if (!isCallEvent &&
+            (title.contains('Chat Ended') ||
+                title.contains('Cancelled') ||
+                type == 'chat_ended' ||
+                type == 'CHAT_ENDED' ||
+                type == 'session_ended' ||
+                type == 'chat_summary' ||
+                msgLowerType == 'chat_dismissed' ||
+                msgLowerType == 'chat_cancelled' ||
+                msgLowerType == 'chat_rejected')) {
           LocalNotificationService.cancelOngoingChatNotification(parsedSessionId > 0 ? parsedSessionId : null);
           FloatingChatBubble.dismiss(stopForegroundService: true);
           try { ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
@@ -87,17 +96,18 @@ class FCMNotificationService {
             Get.find<ChatController>().session.handleChatEndedByPeer();
           }
           return;
-        } else if (title.contains('Call Ended') ||
-            title.contains('Call Dismissed') ||
-            title.contains('Call Cancelled') ||
-            title.contains('Call Rejected') ||
-            type == 'call_ended' ||
-            type == 'CALL_ENDED' ||
-            type == 'session_completed' ||
-            type == 'session_ended' ||
-            type == 'call_dismissed' ||
-            type == 'call_cancelled' ||
-            type == 'call_rejected') {
+        } else if (isCallEvent &&
+            (title.contains('Call Ended') ||
+                title.contains('Call Dismissed') ||
+                title.contains('Call Cancelled') ||
+                title.contains('Call Rejected') ||
+                type == 'call_ended' ||
+                type == 'CALL_ENDED' ||
+                type == 'session_completed' ||
+                type == 'session_ended' ||
+                msgLowerType == 'call_dismissed' ||
+                msgLowerType == 'call_cancelled' ||
+                msgLowerType == 'call_rejected')) {
           final activeCallSid = Get.isRegistered<CallController>()
               ? Get.find<CallController>().sessionId
               : null;

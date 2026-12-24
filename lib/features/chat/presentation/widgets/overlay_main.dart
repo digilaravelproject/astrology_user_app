@@ -132,7 +132,7 @@ class _OverlayChatBubbleWidgetState extends State<OverlayChatBubbleWidget> {
                       ? Image.network(
                           _imageUrl.startsWith('http')
                               ? _imageUrl
-                              : 'https://suryapathkundli.com/storage/app/public/$_imageUrl',
+                              : 'https://suryapathkundli.com/storage/$_imageUrl',
                           fit: BoxFit.cover,
                           errorBuilder: (c, e, s) => _buildInitials(),
                         )

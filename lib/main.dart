@@ -32,32 +32,42 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final rawId = data['session_id'] ?? data['id'] ?? data['chat_session_id'] ?? data['call_session_id'];
     final int parsedSessionId = int.tryParse(rawId?.toString() ?? '') ?? 0;
 
-    if (title.contains('Chat Ended') ||
-        title.contains('Cancelled') ||
-        reason == 'cancelled' ||
-        reason == 'rejected' ||
-        type == 'chat_ended' ||
-        type == 'CHAT_ENDED' ||
-        type == 'session_ended' ||
-        type == 'chat_summary' ||
-        type == 'CHAT_MISSED' ||
-        type?.toLowerCase() == 'chat_dismissed' ||
-        type?.toLowerCase() == 'chat_cancelled' ||
-        type?.toLowerCase() == 'chat_rejected') {
+    // Explicitly classify call vs chat so "Call Cancelled" never kills an active Chat session in background
+    final lowerType = (type ?? '').toLowerCase();
+    final lowerTitle = title.toLowerCase();
+    final isCallEvent = lowerType.startsWith('call_') ||
+        lowerTitle.contains('call') ||
+        data['entity_type']?.toString().toLowerCase() == 'call' ||
+        data['action']?.toString().toUpperCase() == 'DISMISS_CALL';
+
+    if (!isCallEvent &&
+        (title.contains('Chat Ended') ||
+            title.contains('Cancelled') ||
+            reason == 'cancelled' ||
+            reason == 'rejected' ||
+            type == 'chat_ended' ||
+            type == 'CHAT_ENDED' ||
+            type == 'session_ended' ||
+            type == 'chat_summary' ||
+            type == 'CHAT_MISSED' ||
+            lowerType == 'chat_dismissed' ||
+            lowerType == 'chat_cancelled' ||
+            lowerType == 'chat_rejected')) {
       await LocalNotificationService.cancelOngoingChatNotification(parsedSessionId > 0 ? parsedSessionId : null);
       try { FloatingChatBubble.dismiss(stopForegroundService: true); } catch (_) {}
       try { await ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
-    } else if (title.contains('Call Ended') ||
-        title.contains('Call Dismissed') ||
-        title.contains('Call Cancelled') ||
-        title.contains('Call Rejected') ||
-        type == 'call_ended' ||
-        type == 'CALL_ENDED' ||
-        type == 'session_completed' ||
-        type == 'session_ended' ||
-        type == 'call_dismissed' ||
-        type == 'call_cancelled' ||
-        type == 'call_rejected') {
+    } else if (isCallEvent &&
+        (title.contains('Call Ended') ||
+            title.contains('Call Dismissed') ||
+            title.contains('Call Cancelled') ||
+            title.contains('Call Rejected') ||
+            type == 'call_ended' ||
+            type == 'CALL_ENDED' ||
+            type == 'session_completed' ||
+            type == 'session_ended' ||
+            lowerType == 'call_dismissed' ||
+            lowerType == 'call_cancelled' ||
+            lowerType == 'call_rejected')) {
       await LocalNotificationService.cancelOngoingCallNotification(parsedSessionId > 0 ? parsedSessionId : null);
       if (parsedSessionId > 0) {
         try { FloatingCallBubble.dismiss(stopForegroundService: false); } catch (_) {}
