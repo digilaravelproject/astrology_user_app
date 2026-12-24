@@ -341,6 +341,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         }
       });
       
+      listener.on<RoomReconnectingEvent>((event) {
+        AudioDebugLogger.instance.logAsync(
+          'LiveKit',
+          'reconnecting',
+          extra: {'sessionId': widget.sessionId},
+        );
+      });
+
+      listener.on<RoomReconnectedEvent>((event) {
+        AudioDebugLogger.instance.logAsync(
+          'LiveKit',
+          'reconnected',
+          extra: {'sessionId': widget.sessionId},
+        );
+      });
+
       listener.on<RoomDisconnectedEvent>((event) {
         debugPrint('[LIVE] LiveKit room disconnected');
         _disconnectLiveKit();

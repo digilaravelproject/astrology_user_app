@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:get/get.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:astro_user/core/constants/app_urls.dart';
@@ -12,6 +13,7 @@ import 'package:astro_user/core/utils/custom_snackbar.dart';
 import 'package:astro_user/core/utils/session_bottom_sheet_helper.dart';
 import 'package:astro_user/features/call/presentation/widgets/floating_call_bubble.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
+import 'package:astro_user/core/utils/call_time_utils.dart';
 import 'package:astro_user/routes/route_helper.dart';
 
 class CallScreen extends StatefulWidget {
@@ -48,14 +50,18 @@ class _CallScreenState extends State<CallScreen> {
       return;
     }
 
-    // Defer dismiss to avoid setState() during build
+    // Keep screen awake during active call UI; native proximity lock turns screen off near ear
+    try { WakelockPlus.enable(); } catch (_) {}
+
+    // Defer dismiss to avoid setState() during build (keep active call FGS running!)
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      FloatingCallBubble.dismiss();
+      FloatingCallBubble.dismiss(stopForegroundService: false);
     });
   }
 
   @override
   void dispose() {
+    try { WakelockPlus.disable(); } catch (_) {}
     controller.isCallScreenVisible = false;
     // Minimize to bubble if the call is still active
     if (controller.status.value == 'ongoing' || 
@@ -105,8 +111,9 @@ class _CallScreenState extends State<CallScreen> {
         child: Scaffold(
           body: Obx(() {
           final status = controller.status.value;
-        final minutes = (controller.durationSeconds.value ~/ 60).toString().padLeft(2, '0');
-        final seconds = (controller.durationSeconds.value % 60).toString().padLeft(2, '0');
+        final formattedTime = CallTimeUtils.formatDuration(
+          controller.durationSeconds.value,
+        );
         final bool isPackage = controller.isPackageCall ||
             (controller.subSessionId != null && controller.subSessionId! > 0) ||
             (PackageSessionService.activeSubSessionId != null && PackageSessionService.activeSubSessionId! > 0);
@@ -208,7 +215,7 @@ class _CallScreenState extends State<CallScreen> {
                               const SizedBox(height: 12),
                               if (status == 'ongoing') ...[
                                 Text(
-                                  '$minutes:$seconds',
+                                  formattedTime,
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 38,

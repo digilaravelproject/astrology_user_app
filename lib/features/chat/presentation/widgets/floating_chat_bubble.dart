@@ -77,7 +77,7 @@ class FloatingChatBubble {
 
     try {
       try {
-        await ForegroundTaskService.stopService();
+        await ForegroundTaskService.stopService(ownerType: 'Chat');
       } catch (_) {}
 
       int? startedAtMillis;
@@ -114,7 +114,7 @@ class FloatingChatBubble {
         await LocalNotificationService.cancelOngoingChatNotification(idToCancel);
       } catch (_) {}
       try {
-        await ForegroundTaskService.stopService();
+        await ForegroundTaskService.stopService(ownerType: 'Chat');
       } catch (_) {}
     }
   }

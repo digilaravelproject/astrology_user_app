@@ -46,7 +46,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         type?.toLowerCase() == 'chat_rejected') {
       await LocalNotificationService.cancelOngoingChatNotification(parsedSessionId > 0 ? parsedSessionId : null);
       try { FloatingChatBubble.dismiss(stopForegroundService: true); } catch (_) {}
-      try { await ForegroundTaskService.stopService(); } catch (_) {}
+      try { await ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
     } else if (title.contains('Call Ended') ||
         title.contains('Call Dismissed') ||
         title.contains('Call Cancelled') ||
@@ -59,26 +59,14 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         type == 'call_cancelled' ||
         type == 'call_rejected') {
       await LocalNotificationService.cancelOngoingCallNotification(parsedSessionId > 0 ? parsedSessionId : null);
-      try { FloatingCallBubble.dismiss(stopForegroundService: true); } catch (_) {}
-      try { await ForegroundTaskService.stopService(); } catch (_) {}
-    }
-    if (data.containsKey('session')) {
-      final sessionData = data['session'] is String 
-          ? jsonDecode(data['session']) 
-          : data['session'];
-      final callerData = data['callerData'] is String 
-          ? jsonDecode(data['callerData']) 
-          : data['callerData'];
-          
-      final sessionId = int.tryParse(sessionData?['id']?.toString() ?? '') ?? 0;
-      final consumerName = callerData?['name']?.toString() ?? 'User';
-      
-      if (sessionId > 0) {
-        await LocalNotificationService.showIncomingCallNotification(
-          sessionId: sessionId,
-          title: 'Incoming Call',
-          body: 'Call from $consumerName',
-        );
+      if (parsedSessionId > 0) {
+        try { FloatingCallBubble.dismiss(stopForegroundService: false); } catch (_) {}
+        try {
+          await ForegroundTaskService.stopService(
+            ownerType: 'Call',
+            expectedSessionId: parsedSessionId,
+          );
+        } catch (_) {}
       }
     }
   } catch (e) {

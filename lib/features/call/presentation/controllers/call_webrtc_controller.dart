@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:astro_user/core/constants/app_constants.dart';
 import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/core/services/network/api_client.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
@@ -8,6 +9,7 @@ import 'package:astro_user/core/services/local_notification_service.dart';
 import 'package:astro_user/core/services/permissions/app_permission_service.dart';
 import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
 import 'package:astro_user/core/utils/logger.dart';
+import 'package:astro_user/core/utils/call_time_utils.dart';
 import 'package:astro_user/core/utils/custom_snackbar.dart';
 import 'package:astro_user/features/call/presentation/widgets/floating_call_bubble.dart';
 import 'package:astro_user/features/live/presentation/controllers/live_controller.dart';
@@ -89,6 +91,7 @@ class CallWebRTCController extends GetxController {
       }
 
       stage = 'prep';
+      unawaited(_orchestrator.webrtcService.prewarmIceConfig());
       _orchestrator.session.isSummaryShown = false;
       _orchestrator.session.providerId = providerId;
       _orchestrator.session.providerName = providerName;
@@ -128,6 +131,7 @@ class CallWebRTCController extends GetxController {
           'provider_id': providerId,
           'offer': offerDescription.sdp,
           'live_session_id': liveSessionId,
+          'supports_livekit': AppConstants.supportsLiveKitCalls,
         },
         handleError: true,
         showErrorScreen: false,
@@ -160,12 +164,15 @@ class CallWebRTCController extends GetxController {
             // _orchestrator.session.startRingtone(isIncoming: false);
           }
           _orchestrator.session.startRingingTimeout();
-          _orchestrator.minimizeToBubble(
-            Get.context!,
-            _orchestrator.session.providerName ?? 'Astrologer',
-            _orchestrator.session.providerImage ?? '',
-            shouldPop: false,
-          );
+          final bubbleCtx = Get.context;
+          if (bubbleCtx != null) {
+            _orchestrator.minimizeToBubble(
+              bubbleCtx,
+              _orchestrator.session.providerName ?? 'Astrologer',
+              _orchestrator.session.providerImage ?? '',
+              shouldPop: false,
+            );
+          }
         }
       } else {
         _orchestrator.status.value = 'idle';
@@ -228,6 +235,7 @@ class CallWebRTCController extends GetxController {
       }
 
       stage = 'prep';
+      unawaited(_orchestrator.webrtcService.prewarmIceConfig());
       _orchestrator.session.isSummaryShown = false;
       _orchestrator.session.providerId = providerId;
       _orchestrator.session.providerName = providerName;
@@ -254,6 +262,7 @@ class CallWebRTCController extends GetxController {
         data: {
           'provider_id': providerId,
           'offer': offerDescription.sdp,
+          'supports_livekit': AppConstants.supportsLiveKitCalls,
           if (isPackageSession) 'is_package_session': true,
           if (isPackageSession) 'is_package': true,
         },
@@ -388,6 +397,7 @@ class CallWebRTCController extends GetxController {
         }
       }
     } catch (e) {
+      Logger.w('CallWebRTCController: checkCurrentActiveCallSession error -> $e');
     } finally {
       final wasVisible = _orchestrator.isCallScreenVisible;
       _orchestrator.session.cleanUp();
@@ -463,8 +473,10 @@ class CallWebRTCController extends GetxController {
     }
     _orchestrator.session.isSwitchingChannel = false;
     _orchestrator.session.isSummaryShown = false;
-    await _orchestrator.session.stopRingtone();
+    // Cancel ringing timeout BEFORE awaiting stopRingtone to prevent 45s race.
     _orchestrator.session.ringingTimer?.cancel();
+    _orchestrator.session.ringingTimer = null;
+    await _orchestrator.session.stopRingtone();
     _orchestrator.isAcceptedLocally = true;
     _orchestrator.status.value = 'ongoing';
     if (startedAtMillis == null) {
@@ -565,14 +577,22 @@ class CallWebRTCController extends GetxController {
             
             if (sessionStatus == 'ongoing') {
               final startedAtStr = session['started_at']?.toString();
-              int? startedAtMillis;
-              if (startedAtStr != null) {
-                final startedAt = DateTime.tryParse(startedAtStr)?.toLocal();
-                if (startedAt != null) {
-                  startedAtMillis = startedAt.millisecondsSinceEpoch;
-                  _orchestrator.durationSeconds.value = DateTime.now().difference(startedAt).inSeconds;
-                  _orchestrator.session.startCallTimer(startedAtMillis: startedAtMillis);
+              final parsedStart = CallTimeUtils.parseServerTimestamp(startedAtStr);
+              final int? startedAtMillis = parsedStart != null
+                  ? CallTimeUtils.safeStartedAt(
+                      parsedStart,
+                      fallbackSeconds: _orchestrator.durationSeconds.value,
+                    ).millisecondsSinceEpoch
+                  : null;
+              if (parsedStart != null) {
+                final elapsed = CallTimeUtils.computeElapsedSeconds(
+                  parsedStart,
+                  fallbackSeconds: _orchestrator.durationSeconds.value,
+                );
+                if (elapsed > _orchestrator.durationSeconds.value) {
+                  _orchestrator.durationSeconds.value = elapsed;
                 }
+                _orchestrator.session.startCallTimer(startedAtMillis: startedAtMillis);
               }
 
               final hasMic = await AppPermissionService.isMicrophoneGranted();
@@ -656,32 +676,35 @@ class CallWebRTCController extends GetxController {
               _orchestrator.session.startRingingTimeout();
             }
             
-            final minutes = (_orchestrator.durationSeconds.value ~/ 60).toString().padLeft(2, '0');
-            final seconds = (_orchestrator.durationSeconds.value % 60).toString().padLeft(2, '0');
             LocalNotificationService.showOngoingCallNotification(
               sessionId: _orchestrator.sessionId!,
               title: '${_orchestrator.session.providerName} • ${_orchestrator.session.isLiveCall ? "Live Audio Call" : "Call"}',
               body: 'Tap to return to call session',
               startedAtMillis: () {
                 if (sessionStatus == 'ongoing' && session['started_at'] != null) {
-                  String isoUtc = session['started_at'].toString().trim().replaceAll(' ', 'T');
-                  if (!RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(isoUtc)) isoUtc += 'Z';
-                  return DateTime.tryParse(isoUtc)?.toLocal().millisecondsSinceEpoch;
+                  final parsed = CallTimeUtils.parseServerTimestamp(session['started_at']);
+                  if (parsed != null) {
+                    return CallTimeUtils.safeStartedAt(
+                      parsed,
+                      fallbackSeconds: _orchestrator.durationSeconds.value,
+                    ).millisecondsSinceEpoch;
+                  }
                 }
                 return null;
               }(),
             );
 
-            if (!_orchestrator.isCallScreenVisible) {
+            final bubbleCtx = Get.context;
+            if (!_orchestrator.isCallScreenVisible && bubbleCtx != null) {
               FloatingCallBubble.show(
-                context: Get.context!,
+                context: bubbleCtx,
                 sessionId: _orchestrator.sessionId!,
                 name: _orchestrator.session.providerName ?? 'Astrologer',
                 imageUrl: _orchestrator.session.providerImage ?? "",
                 startedAt: session['started_at']?.toString(),
                 status: _orchestrator.status.value,
                 onTap: () {
-                  FloatingCallBubble.dismiss();
+                  FloatingCallBubble.dismiss(stopForegroundService: false);
                   Get.toNamed(AppRoutes.callScreen);
                 },
               );
@@ -701,6 +724,7 @@ class CallWebRTCController extends GetxController {
         Logger.w('CallWebRTCController: checkCurrentActiveCallSession non-success (${response.statusCode}): ${response.message}');
       }
     } catch (e) {
+      Logger.w('CallWebRTCController: checkCurrentActiveCallSession error -> $e');
     } finally {
       _isCheckingCurrentSession = false;
     }

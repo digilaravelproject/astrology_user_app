@@ -63,6 +63,7 @@ class SoundVibrationService {
         return;
       }
 
+      await player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.release);
       await player.play(AssetSource(assetPath), ctx: audioContext);
 
       if (_playId != currentPlayId || !identical(_audioPlayer, player)) {
@@ -75,8 +76,6 @@ class SoundVibrationService {
         } catch (_) {}
         return;
       }
-
-      await player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.release);
 
       debugPrint('SoundVibrationService: Playing sound $assetPath (loop: $loop)');
       AudioDebugLogger.instance.logAsync(

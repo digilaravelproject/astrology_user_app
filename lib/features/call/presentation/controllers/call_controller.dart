@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:astro_user/core/constants/app_constants.dart';
 import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
+import 'package:astro_user/core/services/webrtc/call_transport.dart';
+import 'package:astro_user/core/services/webrtc/livekit_call_transport.dart';
+import 'package:astro_user/core/services/webrtc/telecom_call_bridge.dart';
 import 'package:astro_user/core/services/webrtc/webrtc_service.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'call_session_controller.dart';
@@ -10,6 +14,52 @@ class CallController extends GetxController {
   final CallSessionController session;
   final CallWebRTCController webrtc;
   final WebRTCService webrtcService = WebRTCService();
+  late final CallTransport p2pTransport = P2PCallTransport(webrtcService);
+  LiveKitCallTransport? liveKitTransport;
+  CallTransportKind activeTransportKind = CallTransportKind.p2p;
+
+  CallTransport get activeTransport =>
+      activeTransportKind == CallTransportKind.livekit && liveKitTransport != null
+          ? liveKitTransport!
+          : p2pTransport;
+
+  Future<bool> maybeActivateLiveKitTransport({
+    required int sessionId,
+    required Map<String, dynamic> responseData,
+  }) async {
+    final livekit = responseData['livekit'];
+    final wsUrl = livekit is Map ? livekit['ws_url']?.toString() : null;
+    final token = livekit is Map ? livekit['token']?.toString() : null;
+    final kind = selectCallTransport(
+      serverTransport: responseData['transport']?.toString(),
+      clientSupportsLiveKit: AppConstants.supportsLiveKitCalls,
+      liveKitUrl: wsUrl,
+      liveKitToken: token,
+    );
+    if (kind != CallTransportKind.livekit) {
+      activeTransportKind = CallTransportKind.p2p;
+      return false;
+    }
+    try {
+      liveKitTransport ??= LiveKitCallTransport();
+      await liveKitTransport!.connect(
+        sessionId: sessionId,
+        wsUrl: wsUrl!,
+        token: token!,
+        initialSpeakerOn: isSpeakerOn.value,
+      );
+      activeTransportKind = CallTransportKind.livekit;
+      return true;
+    } catch (e) {
+      AudioDebugLogger.instance.logAsync(
+        'LiveKitCall',
+        'activate_fallback_p2p',
+        extra: {'sessionId': sessionId, 'error': e.toString()},
+      );
+      activeTransportKind = CallTransportKind.p2p;
+      return false;
+    }
+  }
 
   CallController({required this.session, required this.webrtc});
 
@@ -68,7 +118,13 @@ class CallController extends GetxController {
       return;
     }
     isSpeakerOn.value = !isSpeakerOn.value;
-    webrtcService.toggleSpeaker(isSpeakerOn.value, force: true);
+    if (TelecomCallBridge.hasActiveTelecomCall) {
+      TelecomCallBridge.setSpeaker(isSpeakerOn.value).then((ok) {
+        if (!ok) webrtcService.toggleSpeaker(isSpeakerOn.value, force: true);
+      });
+    } else {
+      webrtcService.toggleSpeaker(isSpeakerOn.value, force: true);
+    }
   }
 
   Future<void> initiateCall({

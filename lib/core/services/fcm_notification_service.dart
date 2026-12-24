@@ -82,7 +82,7 @@ class FCMNotificationService {
             type?.toLowerCase() == 'chat_rejected') {
           LocalNotificationService.cancelOngoingChatNotification(parsedSessionId > 0 ? parsedSessionId : null);
           FloatingChatBubble.dismiss(stopForegroundService: true);
-          try { ForegroundTaskService.stopService(); } catch (_) {}
+          try { ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
           if (Get.isRegistered<ChatController>()) {
             Get.find<ChatController>().session.handleChatEndedByPeer();
           }
@@ -105,8 +105,13 @@ class FCMNotificationService {
               (parsedSessionId > 0 && parsedSessionId == activeCallSid);
           if (matchesActiveCall) {
             LocalNotificationService.cancelOngoingCallNotification(parsedSessionId > 0 ? parsedSessionId : null);
-            FloatingCallBubble.dismiss(stopForegroundService: true);
-            try { ForegroundTaskService.stopService(); } catch (_) {}
+            FloatingCallBubble.dismiss(stopForegroundService: false);
+            try {
+              ForegroundTaskService.stopService(
+                ownerType: 'Call',
+                expectedSessionId: parsedSessionId > 0 ? parsedSessionId : activeCallSid,
+              );
+            } catch (_) {}
             if (Get.isRegistered<CallController>()) {
               Get.find<CallController>().session.handleCallEnded(message.data);
             }

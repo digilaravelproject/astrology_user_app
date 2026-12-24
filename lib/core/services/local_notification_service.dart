@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:astro_user/core/services/foreground_task_service.dart';
 import 'package:astro_user/features/chat/presentation/widgets/floating_chat_bubble.dart';
 import 'package:astro_user/features/call/presentation/pages/call_screen.dart';
+import 'package:astro_user/features/call/presentation/widgets/floating_call_bubble.dart';
 import 'package:astro_user/features/call/presentation/controllers/call_controller.dart';
 import 'package:astro_user/features/chat/presentation/controllers/chat_controller.dart';
 import 'package:astro_user/features/chat/presentation/bindings/chat_binding.dart';
@@ -92,10 +93,13 @@ class LocalNotificationService {
           if (Get.isRegistered<CallController>()) {
             isVisible = Get.find<CallController>().isCallScreenVisible;
           }
-          if (!isVisible) {
+          if (!isVisible && Get.currentRoute != AppRoutes.callScreen) {
             WidgetsBinding.instance.addPostFrameCallback((_) async {
-              final allowed = await AppPermissionService.ensureMicrophonePermission();
-              if (allowed) {
+              final alreadyGranted = await AppPermissionService.isMicrophoneGranted();
+              final allowed = alreadyGranted ||
+                  await AppPermissionService.ensureMicrophonePermission();
+              if (allowed && Get.currentRoute != AppRoutes.callScreen) {
+                FloatingCallBubble.dismiss(stopForegroundService: false);
                 Get.toNamed(AppRoutes.callScreen);
               }
             });
@@ -357,9 +361,11 @@ class LocalNotificationService {
       try { await _notificationsPlugin.cancel(sessionId + 100); } catch (_) {}
       try { await _notificationsPlugin.cancel(sessionId + 50000); } catch (_) {}
     }
-    try {
-      await ForegroundTaskService.stopService();
-    } catch (_) {}
+    if (ForegroundTaskService.activeOwnerType == 'Chat') {
+      try {
+        await ForegroundTaskService.stopService(ownerType: 'Chat');
+      } catch (_) {}
+    }
   }
 
   static Future<void> showIncomingCallNotification({
@@ -419,9 +425,13 @@ class LocalNotificationService {
     required String body,
     int? startedAtMillis,
   }) async {
-    final int startTime = startedAtMillis ?? DateTime.now().millisecondsSinceEpoch;
+    final int nowMillis = DateTime.now().millisecondsSinceEpoch;
+    final int startTime =
+        (startedAtMillis != null && startedAtMillis <= nowMillis)
+            ? startedAtMillis
+            : nowMillis;
     final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'active_consultation_foreground_channel_v3',
+      'active_consultation_foreground_channel_v4',
       'Active Consultation Service',
       channelDescription: 'Ongoing active call and chat consultation status',
       icon: '@mipmap/ic_launcher',
@@ -466,9 +476,14 @@ class LocalNotificationService {
       try { await _notificationsPlugin.cancel(sessionId + 100000); } catch (_) {}
       try { await _notificationsPlugin.cancel(sessionId + 200000); } catch (_) {}
     }
-    try {
-      await ForegroundTaskService.stopService();
-    } catch (_) {}
+    if (sessionId != null && sessionId > 0) {
+      try {
+        await ForegroundTaskService.stopService(
+          ownerType: 'Call',
+          expectedSessionId: sessionId,
+        );
+      } catch (_) {}
+    }
   }
 
   /// Shows a general push notification.

@@ -47,9 +47,9 @@ class CallWsHandler {
               : 0;
 
       final activeBubbleSid = FloatingCallBubble.sessionId;
-      if (sessionId == 0 || activeBubbleSid == null || activeBubbleSid == sessionId) {
-        LocalNotificationService.cancelOngoingCallNotification(sessionId != 0 ? sessionId : null);
-        FloatingCallBubble.dismiss(stopForegroundService: true);
+      if (sessionId != 0 && activeBubbleSid == sessionId) {
+        LocalNotificationService.cancelOngoingCallNotification(sessionId);
+        FloatingCallBubble.dismiss(stopForegroundService: false);
       }
 
       if (sessionId != 0) {
@@ -83,9 +83,9 @@ class CallWsHandler {
               : 0;
 
       final activeBubbleSid = FloatingCallBubble.sessionId;
-      if (sessionId == 0 || activeBubbleSid == null || activeBubbleSid == sessionId) {
+      if (sessionId != 0 && activeBubbleSid == sessionId) {
         LocalNotificationService.cancelOngoingCallNotification(sessionId);
-        FloatingCallBubble.dismiss(stopForegroundService: true);
+        FloatingCallBubble.dismiss(stopForegroundService: false);
       }
 
       if (sessionId != 0) {
