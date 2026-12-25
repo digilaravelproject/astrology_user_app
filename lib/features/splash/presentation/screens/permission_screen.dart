@@ -131,70 +131,114 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
+    final Size size = MediaQuery.of(context).size;
+    final double scale = (size.width / 375.0).clamp(0.85, 1.12);
+    final bool isCompact = size.height < 720;
+
+    final double horizontalPadding = (size.width * 0.05).clamp(16.0, 24.0);
+    final double verticalPadding = isCompact ? 12.0 : 16.0;
+    final double heroIconSize = (isCompact ? 48.0 : 58.0).clamp(44.0, 64.0);
+    final double titleFontSize = (21.0 * scale).clamp(18.0, 23.0);
+    final double subtitleFontSize = (13.0 * scale).clamp(11.5, 14.0);
+    final double itemTitleFontSize = (14.5 * scale).clamp(13.0, 16.0);
+    final double itemDescFontSize = (12.0 * scale).clamp(11.0, 13.0);
+    final double buttonFontSize = (15.0 * scale).clamp(13.5, 16.0);
+    final double itemSpacing = isCompact ? 12.0 : 14.0;
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: verticalPadding,
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 40),
-              Center(
-                child: Icon(
-                  Icons.security_rounded,
-                  size: 80,
-                  color: AppColors.primaryColor,
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(height: isCompact ? 12 : 20),
+                      Center(
+                        child: Icon(
+                          Icons.security_rounded,
+                          size: heroIconSize,
+                          color: AppColors.primaryColor,
+                        ),
+                      ),
+                      SizedBox(height: isCompact ? 14 : 18),
+                      AppText(
+                        'Required Permissions'.tr,
+                        fontSize: titleFontSize,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      const SizedBox(height: 6),
+                      AppText(
+                        'To provide you with the best experience, we need access to the following permissions.'.tr,
+                        color: Colors.grey.shade600,
+                        fontSize: subtitleFontSize,
+                      ),
+                      SizedBox(height: isCompact ? 18 : 24),
+                      _buildPermissionItem(
+                        icon: Icons.camera_alt_outlined,
+                        title: 'Camera'.tr,
+                        description: 'Required for video calls with astrologers.',
+                        isGranted: isCameraGranted,
+                        titleFontSize: itemTitleFontSize,
+                        descFontSize: itemDescFontSize,
+                        isCompact: isCompact,
+                      ),
+                      SizedBox(height: itemSpacing),
+                      _buildPermissionItem(
+                        icon: Icons.mic_none_outlined,
+                        title: 'Microphone'.tr,
+                        description: 'Required for voice and video calls.',
+                        isGranted: isMicrophoneGranted,
+                        titleFontSize: itemTitleFontSize,
+                        descFontSize: itemDescFontSize,
+                        isCompact: isCompact,
+                      ),
+                      SizedBox(height: itemSpacing),
+                      _buildPermissionItem(
+                        icon: Icons.notifications_none_outlined,
+                        title: 'Notifications'.tr,
+                        description: 'To notify you about upcoming sessions and messages.',
+                        isGranted: isNotificationGranted,
+                        titleFontSize: itemTitleFontSize,
+                        descFontSize: itemDescFontSize,
+                        isCompact: isCompact,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 30),
-              AppText('Required Permissions'.tr,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-              const SizedBox(height: 10),
-              AppText('To provide you with the best experience, we need access to the following permissions.'.tr,
-                color: Colors.grey.shade600,
-                fontSize: 14,
-              ),
-              const SizedBox(height: 40),
-              _buildPermissionItem(
-                icon: Icons.camera_alt_outlined,
-                title: 'Camera'.tr,
-                description: 'Required for video calls with astrologers.',
-                isGranted: isCameraGranted,
-              ),
-              const SizedBox(height: 20),
-              _buildPermissionItem(
-                icon: Icons.mic_none_outlined,
-                title: 'Microphone'.tr,
-                description: 'Required for voice and video calls.',
-                isGranted: isMicrophoneGranted,
-              ),
-              const SizedBox(height: 20),
-              _buildPermissionItem(
-                icon: Icons.notifications_none_outlined,
-                title: 'Notifications'.tr,
-                description: 'To notify you about upcoming sessions and messages.',
-                isGranted: isNotificationGranted,
-              ),
-              const Spacer(),
               if (!_allPermissionsGranted)
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: _requestPermissions,
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      side: BorderSide(color: AppColors.primaryColor, width: 2),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: _requestPermissions,
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.symmetric(
+                          vertical: isCompact ? 12 : 14,
+                        ),
+                        side: BorderSide(color: AppColors.primaryColor, width: 2),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                    ),
-                    child: AppText('Allow Permissions'.tr,
-                      color: AppColors.primaryColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
+                      child: AppText(
+                        'Allow Permissions'.tr,
+                        color: AppColors.primaryColor,
+                        fontWeight: FontWeight.bold,
+                        fontSize: buttonFontSize,
+                      ),
                     ),
                   ),
                 ),
@@ -210,12 +254,18 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
     required String title,
     required String description,
     required bool isGranted,
+    required double titleFontSize,
+    required double descFontSize,
+    required bool isCompact,
   }) {
+    final double iconContainerPadding = isCompact ? 8 : 10;
+    final double iconSize = isCompact ? 20 : 22;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.all(iconContainerPadding),
           decoration: BoxDecoration(
             color: isGranted ? Colors.green.withOpacity(0.1) : AppColors.primaryColor.withOpacity(0.1),
             shape: BoxShape.circle,
@@ -223,10 +273,10 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
           child: Icon(
             icon,
             color: isGranted ? Colors.green : AppColors.primaryColor,
-            size: 24,
+            size: iconSize,
           ),
         ),
-        const SizedBox(width: 16),
+        SizedBox(width: isCompact ? 10 : 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -234,27 +284,29 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
               AppText(
                 title,
                 fontWeight: FontWeight.bold,
-                fontSize: 16,
+                fontSize: titleFontSize,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               AppText(
                 description,
                 color: Colors.grey.shade600,
-                fontSize: 13,
+                fontSize: descFontSize,
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         if (isGranted)
-          const Icon(
+          Icon(
             Icons.check_circle,
             color: Colors.green,
+            size: isCompact ? 20 : 22,
           )
         else
           Icon(
             Icons.cancel,
             color: Colors.grey.shade400,
+            size: isCompact ? 20 : 22,
           ),
       ],
     );
