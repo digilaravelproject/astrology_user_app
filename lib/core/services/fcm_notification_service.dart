@@ -91,7 +91,9 @@ class FCMNotificationService {
                 msgLowerType == 'chat_rejected')) {
           LocalNotificationService.cancelOngoingChatNotification(parsedSessionId > 0 ? parsedSessionId : null);
           FloatingChatBubble.dismiss(stopForegroundService: true);
-          try { ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
+          if (ForegroundTaskService.activeOwnerType == 'Chat') {
+            try { ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
+          }
           if (Get.isRegistered<ChatController>()) {
             Get.find<ChatController>().session.handleChatEndedByPeer();
           }

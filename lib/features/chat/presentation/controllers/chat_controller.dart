@@ -146,7 +146,9 @@ class ChatController extends GetxController {
     session.cleanUp();
     subSessionId = null;
     PackageSessionService.activeSubSessionId = null;
-    ForegroundTaskService.stopService();
+    if (ForegroundTaskService.activeOwnerType == 'Chat') {
+      ForegroundTaskService.stopService(ownerType: 'Chat');
+    }
     if (sessionId != null) {
       LocalNotificationService.cancelOngoingChatNotification(sessionId!);
       WebSocketService.sessionStatusUpdates[sessionId!] = 'ended';

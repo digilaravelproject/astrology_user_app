@@ -1,3 +1,5 @@
+import 'package:astro_user/core/utils/call_time_utils.dart';
+
 class LiveSessionModel {
   final int id;
   final int? astrologerId;
@@ -43,7 +45,7 @@ class LiveSessionModel {
       status: json['status'],
       streamUrl: json['stream_url'],
       viewerCount: json['viewer_count'] ?? 0,
-      startedAt: json['started_at'] != null ? DateTime.parse(json['started_at']) : null,
+      startedAt: CallTimeUtils.parseServerTimestamp(json['started_at']),
       astrologer: json['astrologer'] != null ? LiveAstrologerModel.fromJson(json['astrologer']) : null,
       isBroadcasting: json['is_broadcasting'] ?? false,
       isCameraOn: json['is_camera_on'] ?? true,
@@ -150,7 +152,7 @@ class LiveCommentModel {
       userName: json['user_name'] ?? 'User',
       userAvatar: json['user_avatar'] ?? json['user_image'],
       message: json['message'] ?? '',
-      createdAt: json['created_at'] != null ? DateTime.parse(json['created_at']) : DateTime.now(),
+      createdAt: CallTimeUtils.parseServerTimestamp(json['created_at']) ?? DateTime.now(),
       isSystem: json['is_system'] ?? false,
       giftIconUrl: json['gift'] != null ? json['gift']['icon_url'] : null,
     );

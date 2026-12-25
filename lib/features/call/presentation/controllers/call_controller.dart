@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:astro_user/core/constants/app_constants.dart';
+import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/core/services/diagnostics/audio_debug_logger.dart';
+import 'package:astro_user/core/services/network/api_client.dart';
 import 'package:astro_user/core/services/webrtc/call_transport.dart';
 import 'package:astro_user/core/services/webrtc/livekit_call_transport.dart';
 import 'package:astro_user/core/services/webrtc/telecom_call_bridge.dart';
@@ -90,6 +94,8 @@ class CallController extends GetxController {
   bool get isChatAlsoActive => session.isChatAlsoActive;
   RxInt get currentPingMs => webrtcService.currentPingMs;
   RxBool get isMicSilencedBySystem => webrtcService.isMicSilencedBySystem;
+  RxBool get isRemoteMuted => session.isRemoteMuted;
+  RxBool get isReconnecting => session.isReconnecting;
   RxBool isMuted = false.obs;
   RxBool isSpeakerOn = false.obs;
 
@@ -97,7 +103,33 @@ class CallController extends GetxController {
 
   void toggleMute() {
     isMuted.value = !isMuted.value;
-    webrtcService.toggleMute(isMuted.value);
+    unawaited(activeTransport.toggleMute(isMuted.value));
+    unawaited(_reportCallMediaStatus(isMuted.value));
+  }
+
+  Future<void> _reportCallMediaStatus(bool muted) async {
+    final sid = sessionId;
+    if (sid == null || sid <= 0) return;
+    try {
+      String? socketId;
+      if (Get.isRegistered<WebSocketService>()) {
+        socketId = Get.find<WebSocketService>().getSocketId();
+      }
+      final apiClient = Get.find<ApiClient>();
+      await apiClient.post(
+        AppUrls.callMediaStatus(sid),
+        data: {'is_muted': muted},
+        options:
+            socketId != null && socketId.isNotEmpty
+                ? Options(headers: {'X-Socket-ID': socketId})
+                : null,
+        handleError: false,
+        showErrorScreen: false,
+        showInternetScreen: false,
+      );
+    } catch (e) {
+      debugPrint('[CallController] Failed to report media status: $e');
+    }
   }
 
   void toggleSpeaker() {

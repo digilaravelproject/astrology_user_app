@@ -64,6 +64,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Room? _room;
   VideoTrack? _remoteVideoTrack;
   bool _isLiveKitConnected = false;
+  bool _isReconnecting = false;
+  bool _isDisposing = false;
+  bool _intentionalDisconnect = false;
+  Timer? _reconnectGraceTimer;
+  Timer? _reconnectRetryTimer;
+  int _reconnectAttempts = 0;
+  static const Duration _reconnectGraceDuration = Duration(seconds: 45);
   Worker? _sessionWorker;
   Worker? _mediaWorker;
   Worker? _commentWorker;
@@ -107,6 +114,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       ForegroundTaskService.startActiveSessionNotification(
         title: 'Live Session in Progress',
         type: 'Live',
+        sessionId: widget.sessionId,
       );
     } catch (_) {}
     _currentIndex = widget.initialIndex;
@@ -142,6 +150,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         if (session.isBroadcasting && !_isLiveKitConnected) {
           _connectLiveKit(session.id);
         } else if (!session.isBroadcasting && _isLiveKitConnected) {
+          _intentionalDisconnect = true;
+          _clearReconnectState();
           _disconnectLiveKit();
         }
       }
@@ -163,7 +173,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       for (var participant in room.remoteParticipants.values) {
         for (var publication in participant.audioTrackPublications) {
           try {
-            if (!isAudioOn || _isSpeakerMuted) {
+            if (!isAudioOn || _isSpeakerMuted || _hasActiveCall()) {
               await publication.unsubscribe();
             } else {
               await publication.subscribe();
@@ -205,8 +215,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   bool _isConnectingLiveKit = false;
 
   Future<void> _connectLiveKit(int sessionId) async {
-    if (_isLiveKitConnected || _isConnectingLiveKit) return;
+    if (_isLiveKitConnected || _isConnectingLiveKit || _isDisposing) return;
     _isConnectingLiveKit = true;
+    _intentionalDisconnect = false;
     
     try {
       if (_room != null) {
@@ -299,13 +310,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         setState(() {
           _isLiveKitConnected = true;
         });
+        _clearReconnectState();
       }
       
       // Find already subscribed tracks and apply speaker mute status
       for (var participant in room.remoteParticipants.values) {
         for (var trackPublication in participant.audioTrackPublications) {
-          if (_isSpeakerMuted || !_liveController.isAudioOn.value) {
-            trackPublication.unsubscribe();
+          if (_isSpeakerMuted || !_liveController.isAudioOn.value || _hasActiveCall()) {
+            await trackPublication.unsubscribe();
+          } else {
+            await trackPublication.subscribe();
           }
         }
         for (var trackPublication in participant.videoTrackPublications) {
@@ -321,15 +335,46 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       
       // Listen to events
       final listener = room.createListener();
-      listener.on<TrackSubscribedEvent>((event) {
+      listener.on<TrackPublishedEvent>((event) async {
+        if (event.participant != room.localParticipant &&
+            event.publication.kind == TrackType.AUDIO) {
+          try {
+            if (_isSpeakerMuted ||
+                !_liveController.isAudioOn.value ||
+                _hasActiveCall()) {
+              await event.publication.unsubscribe();
+            } else {
+              await event.publication.subscribe();
+            }
+          } catch (e) {
+            debugPrint('[LIVE] Error subscribing to newly published audio track: $e');
+          }
+        }
+      });
+
+      listener.on<TrackSubscribedEvent>((event) async {
         if (event.track is VideoTrack && mounted) {
           setState(() {
             _remoteVideoTrack = event.track as VideoTrack?;
           });
         } else if (event.track is AudioTrack) {
-          if (_isSpeakerMuted || !_liveController.isAudioOn.value) {
-            event.publication.unsubscribe();
+          if (_isSpeakerMuted || !_liveController.isAudioOn.value || _hasActiveCall()) {
+            await event.publication.unsubscribe();
           }
+        }
+      });
+
+      listener.on<TrackMutedEvent>((event) {
+        if (event.participant != room.localParticipant &&
+            event.publication.kind == TrackType.AUDIO) {
+          _liveController.isAudioOn.value = false;
+        }
+      });
+
+      listener.on<TrackUnmutedEvent>((event) {
+        if (event.participant != room.localParticipant &&
+            event.publication.kind == TrackType.AUDIO) {
+          _liveController.isAudioOn.value = true;
         }
       });
       
@@ -342,6 +387,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       });
       
       listener.on<RoomReconnectingEvent>((event) {
+        if (_isDisposing) return;
+        _startReconnectGraceTimer();
+        if (mounted) setState(() => _isReconnecting = true);
         AudioDebugLogger.instance.logAsync(
           'LiveKit',
           'reconnecting',
@@ -349,17 +397,41 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         );
       });
 
-      listener.on<RoomReconnectedEvent>((event) {
+      listener.on<RoomReconnectedEvent>((event) async {
+        _clearReconnectState();
         AudioDebugLogger.instance.logAsync(
           'LiveKit',
           'reconnected',
           extra: {'sessionId': widget.sessionId},
         );
+        for (var participant in room.remoteParticipants.values) {
+          for (var pub in participant.audioTrackPublications) {
+            try {
+              if (_isSpeakerMuted ||
+                  !_liveController.isAudioOn.value ||
+                  _hasActiveCall()) {
+                await pub.unsubscribe();
+              } else {
+                await pub.subscribe();
+              }
+            } catch (e) {
+              debugPrint('[LIVE] Error restoring audio subscription on reconnect: $e');
+            }
+          }
+        }
       });
 
       listener.on<RoomDisconnectedEvent>((event) {
+        if (_room != room) return;
         debugPrint('[LIVE] LiveKit room disconnected');
-        _disconnectLiveKit();
+        if (!_isDisposing &&
+            !_intentionalDisconnect &&
+            (_liveController.currentSession.value?.isBroadcasting ?? false)) {
+          _scheduleIdempotentReconnect();
+        } else {
+          _clearReconnectState();
+          _disconnectLiveKit();
+        }
       });
       
     } catch (e) {
@@ -405,8 +477,68 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     }
   }
 
+  void _startReconnectGraceTimer() {
+    if (_reconnectGraceTimer != null && _reconnectGraceTimer!.isActive) return;
+    _reconnectGraceTimer = Timer(_reconnectGraceDuration, () {
+      if (_isDisposing || _intentionalDisconnect || !mounted) return;
+      _reconnectRetryTimer?.cancel();
+      _reconnectRetryTimer = null;
+      _intentionalDisconnect = true;
+      setState(() => _isReconnecting = false);
+      unawaited(_disconnectLiveKit());
+      CustomSnackbar.showError('Connection lost. Please rejoin the live session.');
+    });
+  }
+
+  void _clearReconnectState() {
+    _reconnectGraceTimer?.cancel();
+    _reconnectGraceTimer = null;
+    _reconnectRetryTimer?.cancel();
+    _reconnectRetryTimer = null;
+    _reconnectAttempts = 0;
+    if (mounted) setState(() => _isReconnecting = false);
+  }
+
+  void _scheduleIdempotentReconnect() {
+    if (_isDisposing || !mounted) return;
+    _startReconnectGraceTimer();
+    setState(() {
+      _isReconnecting = true;
+      _isLiveKitConnected = false;
+    });
+    final roomToDispose = _room;
+    _room = null;
+    _remoteVideoTrack = null;
+    if (roomToDispose != null) {
+      unawaited(roomToDispose.disconnect().catchError((_) {}));
+      unawaited(roomToDispose.dispose().catchError((_) => false));
+    }
+    _reconnectRetryTimer?.cancel();
+    final delaySec = (_reconnectAttempts < 4 ? (1 << _reconnectAttempts) : 8).clamp(1, 8);
+    _reconnectAttempts++;
+    _reconnectRetryTimer = Timer(Duration(seconds: delaySec), () async {
+      if (_isDisposing || !mounted) return;
+      if (!(_liveController.currentSession.value?.isBroadcasting ?? false)) {
+        _clearReconnectState();
+        return;
+      }
+      if (!_isConnectingLiveKit && !_isLiveKitConnected) {
+        await _connectLiveKit(widget.sessionId);
+        if (_isLiveKitConnected) {
+          _clearReconnectState();
+        } else if (!_isDisposing && mounted && (_reconnectGraceTimer?.isActive ?? false)) {
+          _scheduleIdempotentReconnect();
+        }
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _isDisposing = true;
+    _intentionalDisconnect = true;
+    _reconnectGraceTimer?.cancel();
+    _reconnectRetryTimer?.cancel();
     _sessionWorker?.dispose();
     _mediaWorker?.dispose();
     _commentWorker?.dispose();
@@ -422,7 +554,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     try {
       WakelockPlus.disable();
       if (!_hasActiveCall()) {
-        ForegroundTaskService.stopService();
+        ForegroundTaskService.stopService(
+          ownerType: 'Live',
+          expectedSessionId: widget.sessionId,
+        );
       }
     } catch (_) {}
     super.dispose();
@@ -828,6 +963,96 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 ),
               );
             }),
+          ),
+
+          // Compact remote mute pill — visible whenever astrologer mic is off (camera on OR off)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 68,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_isReconnecting)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.amber,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Reconnecting...',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Obx(() {
+                    if (_liveController.isAudioOn.value) {
+                      return const SizedBox.shrink();
+                    }
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.mic_off_rounded,
+                            color: Colors.amber,
+                            size: 14,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Astrologer muted',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
           ),
 
           // Mic muted indicator — shown when audio off but camera is still on

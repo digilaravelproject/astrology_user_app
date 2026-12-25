@@ -224,7 +224,9 @@ class ChatSessionController extends GetxController with WidgetsBindingObserver {
     }
     status.value = 'ended';
     timer?.cancel();
-    ForegroundTaskService.stopService();
+    if (ForegroundTaskService.activeOwnerType == 'Chat') {
+      ForegroundTaskService.stopService(ownerType: 'Chat');
+    }
     if (_orchestrator.sessionId != null) {
       LocalNotificationService.cancelOngoingChatNotification(_orchestrator.sessionId!);
       SharedPrefs.remove('active_session_started_at_${_orchestrator.sessionId}');
@@ -244,7 +246,9 @@ class ChatSessionController extends GetxController with WidgetsBindingObserver {
     stopRingtone();
     status.value = 'ended';
     timer?.cancel();
-    ForegroundTaskService.stopService();
+    if (ForegroundTaskService.activeOwnerType == 'Chat') {
+      ForegroundTaskService.stopService(ownerType: 'Chat');
+    }
     if (_orchestrator.sessionId != null) {
       LocalNotificationService.cancelOngoingChatNotification(_orchestrator.sessionId!);
       SharedPrefs.remove('active_session_started_at_${_orchestrator.sessionId}');
@@ -258,7 +262,9 @@ class ChatSessionController extends GetxController with WidgetsBindingObserver {
     status.value = 'ended';
     timer?.cancel();
     _globalTimerSub?.cancel();
-    ForegroundTaskService.stopService();
+    if (ForegroundTaskService.activeOwnerType == 'Chat') {
+      ForegroundTaskService.stopService(ownerType: 'Chat');
+    }
     if (_orchestrator.sessionId != null) {
       LocalNotificationService.cancelOngoingChatNotification(_orchestrator.sessionId!);
       SharedPrefs.remove('active_session_started_at_${_orchestrator.sessionId}');
@@ -369,7 +375,9 @@ class ChatSessionController extends GetxController with WidgetsBindingObserver {
       isLoading.value = true;
       status.value = 'ended';
       timer?.cancel();
-      ForegroundTaskService.stopService();
+      if (ForegroundTaskService.activeOwnerType == 'Chat') {
+        ForegroundTaskService.stopService(ownerType: 'Chat');
+      }
       if (_orchestrator.sessionId != null) {
         LocalNotificationService.cancelOngoingChatNotification(_orchestrator.sessionId!);
         SharedPrefs.remove('active_session_started_at_${_orchestrator.sessionId}');
@@ -407,7 +415,9 @@ class ChatSessionController extends GetxController with WidgetsBindingObserver {
     stopRingtone();
     status.value = 'ended';
     timer?.cancel();
-    ForegroundTaskService.stopService();
+    if (ForegroundTaskService.activeOwnerType == 'Chat') {
+      ForegroundTaskService.stopService(ownerType: 'Chat');
+    }
     LocalNotificationService.cancelOngoingChatNotification(targetId);
     FloatingChatBubble.dismiss();
     if (Get.isRegistered<ChatController>()) _popOrGoToDashboard();
@@ -429,7 +439,9 @@ class ChatSessionController extends GetxController with WidgetsBindingObserver {
       final session = await _endChatSessionUseCase.execute(_orchestrator.sessionId!);
       status.value = 'ended';
       timer?.cancel();
-      ForegroundTaskService.stopService();
+      if (ForegroundTaskService.activeOwnerType == 'Chat') {
+        ForegroundTaskService.stopService(ownerType: 'Chat');
+      }
       LocalNotificationService.cancelOngoingChatNotification(_orchestrator.sessionId!);
       FloatingChatBubble.dismiss();
       if (session != null) WebSocketService.activeSessionId = null;

@@ -55,7 +55,9 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
             lowerType == 'chat_rejected')) {
       await LocalNotificationService.cancelOngoingChatNotification(parsedSessionId > 0 ? parsedSessionId : null);
       try { FloatingChatBubble.dismiss(stopForegroundService: true); } catch (_) {}
-      try { await ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
+      if (ForegroundTaskService.activeOwnerType == 'Chat') {
+        try { await ForegroundTaskService.stopService(ownerType: 'Chat'); } catch (_) {}
+      }
     } else if (isCallEvent &&
         (title.contains('Call Ended') ||
             title.contains('Call Dismissed') ||

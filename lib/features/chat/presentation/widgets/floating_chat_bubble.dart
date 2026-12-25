@@ -8,6 +8,7 @@ import 'package:astro_user/core/constants/app_urls.dart';
 import 'package:astro_user/core/services/websocket/websocket_service.dart';
 import 'package:astro_user/core/services/local_notification_service.dart';
 import 'package:astro_user/core/services/foreground_task_service.dart';
+import 'package:astro_user/core/utils/call_time_utils.dart';
 
 import '../controllers/chat_controller.dart';
 
@@ -76,18 +77,14 @@ class FloatingChatBubble {
     debugPrint("==== [DEBUG LOG] FloatingChatBubble set _isActive = true for sessionId=$sessionId ====");
 
     try {
-      try {
-        await ForegroundTaskService.stopService(ownerType: 'Chat');
-      } catch (_) {}
-
-      int? startedAtMillis;
-      if (startedAt != null && startedAt.isNotEmpty) {
-        String isoUtc = startedAt.trim().replaceAll(' ', 'T');
-        if (!isoUtc.endsWith('Z') && !isoUtc.contains('+') && !isoUtc.contains('-')) {
-          isoUtc += 'Z';
-        }
-        startedAtMillis = DateTime.tryParse(isoUtc)?.toLocal().millisecondsSinceEpoch;
+      if (ForegroundTaskService.activeOwnerType == 'Chat') {
+        try {
+          await ForegroundTaskService.stopService(ownerType: 'Chat');
+        } catch (_) {}
       }
+
+      final int? startedAtMillis =
+          CallTimeUtils.parseServerTimestamp(startedAt)?.millisecondsSinceEpoch;
 
       LocalNotificationService.showOngoingChatNotification(
         sessionId: sessionId,
@@ -113,9 +110,11 @@ class FloatingChatBubble {
       try {
         await LocalNotificationService.cancelOngoingChatNotification(idToCancel);
       } catch (_) {}
-      try {
-        await ForegroundTaskService.stopService(ownerType: 'Chat');
-      } catch (_) {}
+      if (ForegroundTaskService.activeOwnerType == 'Chat') {
+        try {
+          await ForegroundTaskService.stopService(ownerType: 'Chat');
+        } catch (_) {}
+      }
     }
   }
 

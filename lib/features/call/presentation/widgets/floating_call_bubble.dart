@@ -77,14 +77,9 @@ class FloatingCallBubble {
     _isActive.value = true;
 
     try {
-      DateTime? startedAtDate;
-      if (startedAt != null && startedAt.isNotEmpty) {
-        String isoUtc = startedAt.trim().replaceAll(' ', 'T');
-        if (!RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(isoUtc)) {
-          isoUtc += 'Z';
-        }
-        startedAtDate = DateTime.tryParse(isoUtc)?.toLocal();
-      }
+      final DateTime? startedAtDate = CallTimeUtils.parseServerTimestamp(
+        startedAt,
+      );
 
       final normalizedStatus = status.toLowerCase();
       if (normalizedStatus == 'ongoing' || normalizedStatus == 'accepted') {
@@ -123,7 +118,10 @@ class FloatingCallBubble {
         await LocalNotificationService.cancelOngoingCallNotification(idToCancel);
       } catch (_) {}
       try {
-        await ForegroundTaskService.stopService();
+        await ForegroundTaskService.stopService(
+          ownerType: 'Call',
+          expectedSessionId: idToCancel,
+        );
       } catch (_) {}
     }
     // try {
