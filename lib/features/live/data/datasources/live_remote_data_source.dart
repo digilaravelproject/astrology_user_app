@@ -15,7 +15,11 @@ class LiveRemoteDataSource {
 
   Future<ResponseModel> getLiveSessionDetail(int id) async {
     print('[LIVE_DS] Getting live session detail: $id');
-    final result = await _apiClient.get(AppUrls.liveSessionDetail(id));
+    final result = await _apiClient.get(
+      AppUrls.liveSessionDetail(id),
+      handleError: false,
+      showErrorScreen: false,
+    );
     return result;
   }
 
@@ -49,7 +53,11 @@ class LiveRemoteDataSource {
 
   Future<ResponseModel> getLiveComments(int id, {int perPage = 50}) async {
     print('[LIVE_DS] Getting live comments for session $id, perPage: $perPage');
-    final result = await _apiClient.get('${AppUrls.getLiveComments(id)}?per_page=$perPage');
+    final result = await _apiClient.get(
+      '${AppUrls.getLiveComments(id)}?per_page=$perPage',
+      handleError: false,
+      showErrorScreen: false,
+    );
     return result;
   }
 
