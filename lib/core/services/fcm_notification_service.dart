@@ -5,6 +5,7 @@ import 'package:astro_user/features/chat/presentation/controllers/chat_controlle
 import 'package:astro_user/features/call/presentation/controllers/call_controller.dart';
 import 'package:astro_user/core/services/foreground_task_service.dart';
 import 'package:astro_user/features/chat_assistance/presentation/controllers/chat_assistance_controller.dart';
+import 'dart:async';
 import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'dart:convert';
@@ -31,12 +32,14 @@ class FCMNotificationService {
   static Future<void> initialize() async {
     // 1. Notification Permission is now requested in PermissionScreen
 
-    // 2. Get & Register Device Token
+    // 2. Get & Register Device Token (non-blocking with timeout so app never hangs on splash)
     try {
-      String? token = await _firebaseMessaging.getToken();
+      String? token = await _firebaseMessaging
+          .getToken()
+          .timeout(const Duration(seconds: 5), onTimeout: () => null);
       if (token != null) {
         debugPrint('FCM Token: $token');
-        await registerDeviceToken(token);
+        unawaited(registerDeviceToken(token));
       }
     } catch (e) {
       debugPrint('Error getting FCM token: $e');

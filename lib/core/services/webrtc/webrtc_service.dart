@@ -481,6 +481,15 @@ class WebRTCService {
                   'remote': remoteCands.isEmpty ? 'none' : remoteCands.join(','),
                 },
               );
+              // Recover stalled initial ICE Checking state by triggering caller ICE restart
+              if (!_hasEverConnected &&
+                  !_isDisposing &&
+                  identical(pc, peerConnection) &&
+                  pc.iceConnectionState ==
+                      RTCIceConnectionState.RTCIceConnectionStateChecking &&
+                  _iceRestartAttempts < _maxIceRestartAttempts) {
+                unawaited(restartIce());
+              }
             } catch (_) {}
           },
         );
