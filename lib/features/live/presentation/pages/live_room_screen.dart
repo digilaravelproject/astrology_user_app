@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
 import 'package:astro_user/core/services/webrtc/native_audio_router.dart';
@@ -74,6 +75,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Worker? _sessionWorker;
   Worker? _mediaWorker;
   Worker? _commentWorker;
+  Worker? _callEndWorker;
   bool _isSpeakerMuted = false;
 
   // Navigation between live sessions
@@ -144,6 +146,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     // Join the session
     _liveController.joinSession(widget.sessionId);
 
+    // Speed up initial stream connect if the session is already known to be broadcasting
+    if (initialSession?.isBroadcasting == true) {
+      unawaited(_connectLiveKit(widget.sessionId));
+    }
+
     // Listen to session changes to connect to LiveKit
     _sessionWorker = ever(_liveController.currentSession, (session) {
       if (session != null) {
@@ -173,7 +180,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       for (var participant in room.remoteParticipants.values) {
         for (var publication in participant.audioTrackPublications) {
           try {
-            if (!isAudioOn || _isSpeakerMuted || _hasActiveCall()) {
+            // Keep remote audio subscribed unless viewer manually muted speaker or is on a call.
+            // Backend `isAudioOn` can lag or be stale; LiveKit's real track mute state is authoritative.
+            if (_isSpeakerMuted || _hasActiveCall()) {
               await publication.unsubscribe();
             } else {
               await publication.subscribe();
@@ -189,6 +198,33 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         } catch (_) {}
       }
     });
+
+    if (Get.isRegistered<CallController>()) {
+      _callEndWorker = ever(Get.find<CallController>().status, (String status) async {
+        if (status != 'idle') return;
+        // Give WebRTCService.dispose() / resetAudioRoute() a brief moment to finish
+        await Future.delayed(const Duration(milliseconds: 600));
+        if (!mounted || !_isLiveKitConnected || _hasActiveCall()) return;
+        final room = _room;
+        if (room != null && !_isSpeakerMuted) {
+          for (var participant in room.remoteParticipants.values) {
+            for (var pub in participant.audioTrackPublications) {
+              try {
+                await pub.subscribe();
+                _liveController.isAudioOn.value = !pub.muted;
+              } catch (e) {
+                debugPrint('[LIVE] Error restoring audio after call end: $e');
+              }
+            }
+          }
+          try {
+            await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+          } catch (e) {
+            debugPrint('[LIVE] Error restoring speaker route after call end: $e');
+          }
+        }
+      });
+    }
   }
 
   bool _hasActiveCall() {
@@ -250,7 +286,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       List<RTCIceServer> iceServers = [];
       try {
         final apiClient = Get.find<ApiClient>();
-        final response = await apiClient.get(AppUrls.turnCredentials, handleError: false, showErrorScreen: false);
+        final response = await apiClient
+            .get(AppUrls.turnCredentials, handleError: false, showErrorScreen: false)
+            .timeout(const Duration(milliseconds: 2500));
         if (response.isSuccess && response.body != null) {
           final data = response.body['data'];
           if (data != null && data['iceServers'] != null) {
@@ -316,10 +354,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       // Find already subscribed tracks and apply speaker mute status
       for (var participant in room.remoteParticipants.values) {
         for (var trackPublication in participant.audioTrackPublications) {
-          if (_isSpeakerMuted || !_liveController.isAudioOn.value || _hasActiveCall()) {
+          if (_isSpeakerMuted || _hasActiveCall()) {
             await trackPublication.unsubscribe();
           } else {
             await trackPublication.subscribe();
+            _liveController.isAudioOn.value = !trackPublication.muted;
           }
         }
         for (var trackPublication in participant.videoTrackPublications) {
@@ -339,12 +378,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         if (event.participant != room.localParticipant &&
             event.publication.kind == TrackType.AUDIO) {
           try {
-            if (_isSpeakerMuted ||
-                !_liveController.isAudioOn.value ||
-                _hasActiveCall()) {
+            if (_isSpeakerMuted || _hasActiveCall()) {
               await event.publication.unsubscribe();
             } else {
               await event.publication.subscribe();
+              _liveController.isAudioOn.value = !event.publication.muted;
             }
           } catch (e) {
             debugPrint('[LIVE] Error subscribing to newly published audio track: $e');
@@ -358,8 +396,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             _remoteVideoTrack = event.track as VideoTrack?;
           });
         } else if (event.track is AudioTrack) {
-          if (_isSpeakerMuted || !_liveController.isAudioOn.value || _hasActiveCall()) {
+          if (_isSpeakerMuted || _hasActiveCall()) {
             await event.publication.unsubscribe();
+          } else {
+            _liveController.isAudioOn.value = !event.publication.muted;
+            try {
+              await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+            } catch (_) {}
           }
         }
       });
@@ -371,10 +414,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         }
       });
 
-      listener.on<TrackUnmutedEvent>((event) {
+      listener.on<TrackUnmutedEvent>((event) async {
         if (event.participant != room.localParticipant &&
             event.publication.kind == TrackType.AUDIO) {
           _liveController.isAudioOn.value = true;
+          if (!_isSpeakerMuted && !_hasActiveCall()) {
+            try {
+              await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+            } catch (_) {}
+          }
         }
       });
       
@@ -542,6 +590,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _sessionWorker?.dispose();
     _mediaWorker?.dispose();
     _commentWorker?.dispose();
+    _callEndWorker?.dispose();
     unawaited(_disconnectLiveKit());
     _liveController.leaveSession(widget.sessionId);
     _commentController.dispose();
@@ -823,33 +872,110 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                             color: Colors.black,
                             child: Obx(() {
                               final currentSession = _liveController.currentSession.value;
+                              final isEnded = currentSession?.status == 'completed';
+                              if (isEnded) {
+                                return const SizedBox.shrink();
+                              }
                               final rawImage = currentSession?.astrologer?.profilePhoto ?? widget.astrologerImage;
                               final image = rawImage.isNotEmpty
                                   ? (rawImage.startsWith('http')
                                       ? rawImage
                                       : '${AppUrls.baseImageUrl}$rawImage')
                                   : '';
-                              
-                              if (image.isNotEmpty) {
-                                return CustomImageWidget(
-                                  imagePath: image, 
-                                  fit: BoxFit.cover,
-                                );
-                              } else {
-                                return Container(
-                                  color: AppColors.deepPink.withOpacity(0.15),
-                                  child: Center(
-                                    child: Text(
-                                      widget.astrologerName.isNotEmpty ? widget.astrologerName.substring(0, 1).toUpperCase() : 'A',
-                                      style: TextStyle(
-                                        fontSize: 120,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.deepPink.withOpacity(0.5),
-                                      ),
+
+                              return Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  // Blurred subtle profile backdrop (if available)
+                                  if (image.isNotEmpty)
+                                    CustomImageWidget(
+                                      imagePath: image,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  // Dark shimmer skeleton layer for professional loading feel
+                                  Shimmer.fromColors(
+                                    baseColor: Colors.grey.shade900.withOpacity(0.88),
+                                    highlightColor: Colors.grey.shade700.withOpacity(0.55),
+                                    period: const Duration(milliseconds: 1400),
+                                    child: Container(
+                                      color: Colors.grey.shade900,
                                     ),
                                   ),
-                                );
-                              }
+                                  // Center avatar skeleton + Connecting pill
+                                  Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 84,
+                                          height: 84,
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Colors.white.withOpacity(0.3),
+                                              width: 2,
+                                            ),
+                                          ),
+                                          child: ClipOval(
+                                            child: image.isNotEmpty
+                                                ? CustomImageWidget(
+                                                    imagePath: image,
+                                                    fit: BoxFit.cover,
+                                                  )
+                                                : Container(
+                                                    color: AppColors.deepPink.withOpacity(0.25),
+                                                    child: Center(
+                                                      child: Text(
+                                                        widget.astrologerName.isNotEmpty
+                                                            ? widget.astrologerName.substring(0, 1).toUpperCase()
+                                                            : 'A',
+                                                        style: TextStyle(
+                                                          fontSize: 34,
+                                                          fontWeight: FontWeight.bold,
+                                                          color: Colors.white.withOpacity(0.85),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withOpacity(0.55),
+                                            borderRadius: BorderRadius.circular(20),
+                                            border: Border.all(color: Colors.white.withOpacity(0.18)),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              SizedBox(
+                                                width: 13,
+                                                height: 13,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                                                ),
+                                              ),
+                                              SizedBox(width: 8),
+                                              Text(
+                                                'Connecting to live...',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              );
                             }),
                           ),
                   ),

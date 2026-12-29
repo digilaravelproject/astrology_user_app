@@ -30,18 +30,24 @@ class LiveWsHandler {
 
       if (Get.isRegistered<LiveController>()) {
         final controller = Get.find<LiveController>();
-        if (controller.currentSession.value?.id == sessionId) {
+        final current = controller.currentSession.value;
+        if (current?.id == sessionId && current != null) {
           controller.currentSession.value = LiveSessionModel(
-            id: controller.currentSession.value!.id,
-            title: controller.currentSession.value!.title,
-            description: controller.currentSession.value!.description,
-            sessionType: controller.currentSession.value!.sessionType,
-            status: controller.currentSession.value!.status,
-            streamUrl: controller.currentSession.value!.streamUrl,
+            id: current.id,
+            astrologerId: current.astrologerId,
+            title: current.title,
+            description: current.description,
+            sessionType: current.sessionType,
+            status: current.status,
+            streamUrl: current.streamUrl,
             viewerCount: count,
-            startedAt: controller.currentSession.value!.startedAt,
-            astrologer: controller.currentSession.value!.astrologer,
-            isBroadcasting: controller.currentSession.value!.isBroadcasting,
+            startedAt: current.startedAt,
+            astrologer: current.astrologer,
+            isBroadcasting: current.isBroadcasting,
+            isCameraOn: current.isCameraOn,
+            isAudioOn: current.isAudioOn,
+            isOnCall: current.isOnCall,
+            activeCall: current.activeCall,
           );
           controller.currentSession.refresh();
         }
@@ -157,18 +163,24 @@ class LiveWsHandler {
 
       if (Get.isRegistered<LiveController>()) {
         final controller = Get.find<LiveController>();
-        if (controller.currentSession.value?.id == sessionId) {
+        final current = controller.currentSession.value;
+        if (current?.id == sessionId && current != null) {
           controller.currentSession.value = LiveSessionModel(
-            id: controller.currentSession.value!.id,
-            title: controller.currentSession.value!.title,
-            description: controller.currentSession.value!.description,
-            sessionType: controller.currentSession.value!.sessionType,
-            status: controller.currentSession.value!.status,
-            streamUrl: controller.currentSession.value!.streamUrl,
-            viewerCount: controller.currentSession.value!.viewerCount,
-            startedAt: controller.currentSession.value!.startedAt,
-            astrologer: controller.currentSession.value!.astrologer,
+            id: current.id,
+            astrologerId: current.astrologerId,
+            title: current.title,
+            description: current.description,
+            sessionType: current.sessionType,
+            status: current.status,
+            streamUrl: current.streamUrl,
+            viewerCount: current.viewerCount,
+            startedAt: current.startedAt,
+            astrologer: current.astrologer,
             isBroadcasting: true,
+            isCameraOn: current.isCameraOn,
+            isAudioOn: current.isAudioOn,
+            isOnCall: current.isOnCall,
+            activeCall: current.activeCall,
           );
           controller.currentSession.refresh();
         }
