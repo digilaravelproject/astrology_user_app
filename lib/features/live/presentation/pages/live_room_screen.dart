@@ -119,6 +119,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         sessionId: widget.sessionId,
       );
     } catch (_) {}
+    unawaited(NativeAudioRouter.setLiveSessionActive(true));
     _currentIndex = widget.initialIndex;
     _liveController = Get.find<LiveController>();
 
@@ -665,6 +666,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _mediaWorker?.dispose();
     _commentWorker?.dispose();
     _callEndWorker?.dispose();
+    unawaited(NativeAudioRouter.setLiveSessionActive(false));
     unawaited(_disconnectLiveKit());
     _liveController.leaveSession(widget.sessionId);
     _commentController.dispose();
