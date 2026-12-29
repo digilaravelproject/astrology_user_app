@@ -56,7 +56,7 @@ class ApiChecker {
           error: 'Forbidden',
         );
       case 404:
-        _showErrorMessage(response, 'Not Found');
+        if (showToaster) _showErrorMessage(response, 'Not Found');
         throw DioException(
           requestOptions: response.requestOptions,
           response: response,
@@ -64,7 +64,7 @@ class ApiChecker {
           error: 'Not Found',
         );
       case 422:
-        _showValidationErrors(response);
+        if (showToaster) _showValidationErrors(response);
         throw DioException(
           requestOptions: response.requestOptions,
           response: response,
@@ -72,7 +72,7 @@ class ApiChecker {
           error: 'Validation Error',
         );
       case 500:
-        _showErrorMessage(response, 'Server Error');
+        if (showToaster) _showErrorMessage(response, 'Server Error');
         throw DioException(
           requestOptions: response.requestOptions,
           response: response,
@@ -80,7 +80,7 @@ class ApiChecker {
           error: 'Server Error',
         );
       default:
-        _showErrorMessage(response);
+        if (showToaster) _showErrorMessage(response);
         throw DioException(
           requestOptions: response.requestOptions,
           response: response,
@@ -90,7 +90,7 @@ class ApiChecker {
     }
   }
 
-  static ResponseModel handleError(dynamic error, {bool showErrorScreen = false}) {
+  static ResponseModel handleError(dynamic error, {bool showErrorScreen = false, bool showToaster = true}) {
     if (error is DioException) {
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
@@ -99,7 +99,7 @@ class ApiChecker {
               title: 'Connection Timeout',
               message: 'The connection has timed out. Please try again.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Connection timeout');
           }
           return const ResponseModel(
@@ -114,7 +114,7 @@ class ApiChecker {
               title: 'Send Timeout',
               message: 'Request sending timed out. Please try again.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Send timeout');
           }
           return const ResponseModel(
@@ -129,7 +129,7 @@ class ApiChecker {
               title: 'Receive Timeout',
               message: 'Server response timed out. Please try again.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Receive timeout');
           }
           return const ResponseModel(
@@ -144,7 +144,7 @@ class ApiChecker {
               title: 'Security Error',
               message: 'There was a security certificate error. Please try again.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Bad certificate');
           }
           return const ResponseModel(
@@ -156,7 +156,7 @@ class ApiChecker {
         case DioExceptionType.badResponse:
           if (error.response?.statusCode == 401) {
             final errorMessage = error.response?.data is Map ? (error.response?.data['msg'] ?? error.response?.data['message'] ?? 'Session expired. Please login again.') : 'Session expired. Please login again.';
-            if (!isLoggingOut) CustomSnackbar.showError(errorMessage);
+            if (!isLoggingOut && showToaster) CustomSnackbar.showError(errorMessage);
             _logout();
             return ResponseModel(
               isSuccess: false,
@@ -183,7 +183,7 @@ class ApiChecker {
                       ? responseModel.errors!.first.message ?? responseModel.message
                       : responseModel.message,
                 );
-              } else {
+              } else if (showToaster) {
                 if (error.response?.statusCode != 422) {
                   if (responseModel.errors != null && responseModel.errors!.isNotEmpty) {
                     CustomSnackbar.showError(
@@ -202,7 +202,7 @@ class ApiChecker {
                   title: 'Error',
                   message: 'Something went wrong. Please try again.',
                 );
-              } else {
+              } else if (showToaster) {
                 CustomSnackbar.showError('Something went wrong');
               }
               return ResponseModel(
@@ -217,7 +217,7 @@ class ApiChecker {
                 title: 'Bad Response',
                 message: 'Received an invalid response from server.',
               );
-            } else {
+            } else if (showToaster) {
               CustomSnackbar.showError('Bad response');
             }
             return ResponseModel(
@@ -233,7 +233,7 @@ class ApiChecker {
               title: 'Request Cancelled',
               message: 'The request was cancelled.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Request cancelled');
           }
           return const ResponseModel(
@@ -245,7 +245,7 @@ class ApiChecker {
         case DioExceptionType.connectionError:
         // Don't show error screen for connection errors,
         // NoInternetScreen handles this
-          CustomSnackbar.showError('No internet connection');
+          if (showToaster) CustomSnackbar.showError('No internet connection');
           return const ResponseModel(
             isSuccess: false,
             message: 'No internet connection',
@@ -257,7 +257,7 @@ class ApiChecker {
               title: 'Processing Timeout',
               message: 'Data processing timed out. Please try again.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Processing timeout');
           }
           return const ResponseModel(
@@ -272,7 +272,7 @@ class ApiChecker {
               title: 'Unknown Error',
               message: 'An unexpected error occurred. Please try again.',
             );
-          } else {
+          } else if (showToaster) {
             CustomSnackbar.showError('Something went wrong');
           }
           return const ResponseModel(
@@ -290,7 +290,7 @@ class ApiChecker {
           title: 'Error',
           message: 'Something went wrong. Please try again.',
         );
-      } else {
+      } else if (showToaster) {
         CustomSnackbar.showError('Something went wrong');
       }
     }

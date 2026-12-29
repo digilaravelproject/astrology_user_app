@@ -256,7 +256,9 @@ class ApiClient {
           final statusCode = e.response?.statusCode ?? 0;
           if (statusCode == 429) is429 = true;
           if (statusCode == 401) is401 = true;
-          if (statusCode >= 400 && statusCode < 500 && statusCode != 429) isClientError = true;
+          if (statusCode >= 400 && statusCode < 500 && !(statusCode == 429 && path.contains('/watch'))) {
+            isClientError = true;
+          }
           if (e.type == DioExceptionType.cancel) isCancel = true;
         }
 
@@ -264,7 +266,11 @@ class ApiClient {
           if (!is401 && !isCancel && !isClientError) {
             Logger.e('|❌ Max retries reached for POST: $path. Error: $e');
           }
-          return ApiChecker.handleError(e, showErrorScreen: showErrorScreen);
+          return ApiChecker.handleError(
+            e,
+            showErrorScreen: showErrorScreen,
+            showToaster: showToaster,
+          );
         }
 
         int sleepSec = is429 && path.contains('/watch') ? 5 : backoffs[attempt];

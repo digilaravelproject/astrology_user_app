@@ -20,6 +20,8 @@ class AuthRepository implements AuthRepositoryInterface {
         "phone": phone,
       },
       options: Options(headers: {'no_auth': true}),
+      showToaster: false,
+      maxRetries: 0,
     );
   }
 
@@ -31,6 +33,8 @@ class AuthRepository implements AuthRepositoryInterface {
         "phone": phone,
       },
       options: Options(headers: {'no_auth': true}),
+      showToaster: false,
+      maxRetries: 0,
     );
   }
 
@@ -61,6 +65,8 @@ class AuthRepository implements AuthRepositoryInterface {
         "otp": otp,
       },
       options: Options(headers: {'no_auth': true}),
+      showToaster: false,
+      maxRetries: 0,
     );
   }
 

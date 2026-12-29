@@ -1,30 +1,88 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:astro_user/core/constants/dimensions.dart';
-import 'package:astro_user/core/constants/image_constants.dart';
-import 'package:astro_user/core/widgets/custom_button.dart';
-import 'package:astro_user/core/widgets/custom_image_widget.dart';
-import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:astro_user/routes/route_helper.dart';
-import 'package:astro_user/core/widgets/loading_widget.dart';
-import 'package:astro_user/core/widgets/cosmic_background.dart';
-import 'package:astro_user/core/widgets/custom_button.dart';
-import 'package:astro_user/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:astro_user/core/constants/app_strings.dart';
+import 'package:astro_user/core/constants/image_constants.dart';
 import 'package:astro_user/core/theme/app_colors.dart';
 import 'package:astro_user/core/widgets/app_text.dart';
+import 'package:astro_user/core/widgets/custom_button.dart';
+import 'package:astro_user/features/auth/presentation/controllers/auth_controller.dart';
 
-class OtpScreen extends StatelessWidget {
-  const OtpScreen({Key? key}) : super(key: key);
+class OtpScreen extends StatefulWidget {
+  const OtpScreen({super.key});
+
+  @override
+  State<OtpScreen> createState() => _OtpScreenState();
+}
+
+class _OtpScreenState extends State<OtpScreen> {
+  final authController = Get.find<AuthController>();
+  late final List<TextEditingController> _digitControllers;
+  late final List<FocusNode> _focusNodes;
+
+  @override
+  void initState() {
+    super.initState();
+    _digitControllers = List.generate(4, (_) => TextEditingController());
+    _focusNodes = List.generate(4, (_) => FocusNode());
+  }
+
+  @override
+  void dispose() {
+    for (final c in _digitControllers) {
+      c.dispose();
+    }
+    for (final f in _focusNodes) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  void _syncOtpToController() {
+    authController.otpController.text =
+        _digitControllers.map((c) => c.text).join();
+  }
+
+  void _handleDigitChanged(int index, String value) {
+    if (authController.otpError.value.isNotEmpty) {
+      authController.otpError.value = '';
+    }
+
+    // Support pasting full 4-digit OTP
+    final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length > 1) {
+      for (int i = 0; i < 4; i++) {
+        _digitControllers[i].text = i < digits.length ? digits[i] : '';
+      }
+      _syncOtpToController();
+      if (authController.otpController.text.length == 4) {
+        FocusScope.of(context).unfocus();
+        authController.verifyOtp();
+      } else {
+        _focusNodes[digits.length.clamp(0, 3)].requestFocus();
+      }
+      return;
+    }
+
+    _syncOtpToController();
+    if (digits.isNotEmpty) {
+      if (index < 3) {
+        _focusNodes[index + 1].requestFocus();
+      } else {
+        FocusScope.of(context).unfocus();
+        if (authController.otpController.text.length == 4) {
+          authController.verifyOtp();
+        }
+      }
+    } else if (index > 0) {
+      _focusNodes[index - 1].requestFocus();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final authController = Get.find<AuthController>();
     final size = MediaQuery.of(context).size;
-    final errorMessage = ''.obs;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
@@ -34,11 +92,7 @@ class OtpScreen extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // Fixed white background layer
-          Positioned.fill(
-            child: Container(color: Colors.white),
-          ),
-          // Background image - Fixed
+          Positioned.fill(child: Container(color: Colors.white)),
           Positioned.fill(
             child: Opacity(
               opacity: 0.4,
@@ -50,19 +104,17 @@ class OtpScreen extends StatelessWidget {
           ),
           Scaffold(
             backgroundColor: Colors.transparent,
-            resizeToAvoidBottomInset: false,
+            resizeToAvoidBottomInset: true,
             body: SafeArea(
               child: SingleChildScrollView(
-                padding: EdgeInsets.only(
-                  left: 25, 
-                  right: 25,
-                  bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 25,
+                  vertical: 20,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                     SizedBox(height: size.height * 0.06),
-    
+                    SizedBox(height: size.height * 0.06),
                     AppText(
                       AppStrings.verification,
                       fontSize: 25,
@@ -71,65 +123,50 @@ class OtpScreen extends StatelessWidget {
                       height: 1.1,
                       letterSpacing: -1,
                     ),
-                    
                     const SizedBox(height: 15),
-                    
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Obx(() => AppText(
-                        '${AppStrings.enterOtpSent}\n${AppStrings.countryCodePrefix} ${authController.currentMobile.value}',
-                        textAlign: TextAlign.center,
-                        fontSize: 14,
-                        color: AppColors.black.withOpacity(0.3),
-                        fontWeight: FontWeight.w400,
-                        letterSpacing: 0.5,
-                      )),
+                      child: Obx(
+                        () => AppText(
+                          '${AppStrings.enterOtpSent}\n${AppStrings.countryCodePrefix} ${authController.currentMobile.value}',
+                          textAlign: TextAlign.center,
+                          fontSize: 14,
+                          color: AppColors.black.withOpacity(0.5),
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
                     ),
-    
                     SizedBox(height: size.height * 0.08),
-    
-                    _buildOtpInput(context, authController, errorMessage),
-    
-                    // Error message
-                    Obx(() => errorMessage.value.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: AppText(
-                              errorMessage.value,
-                              fontSize: 12,
-                              color: Colors.red,
-                              fontWeight: FontWeight.w500,
-                              textAlign: TextAlign.center,
-                            ),
-                          )
-                        : const SizedBox.shrink()),
-    
-                    SizedBox(height: size.height * 0.08),
-    
-                    Obx(() => CustomButton(
-                      text: AppStrings.verify,
-                      onTap: () {
-                        // Validate OTP before proceeding
-                        if (authController.otpController.text.isEmpty) {
-                          errorMessage.value = AppStrings.pleaseEnterOtp;
-                          return;
-                        }
-                        
-                        if (authController.otpController.text.length != 4) {
-                          errorMessage.value = AppStrings.enterValidOtp;
-                          return;
-                        }
-                        
-                        // Clear error and proceed
-                        errorMessage.value = '';
-                        authController.verifyOtp();
-                      },
-                      isLoading: authController.isLoading.value,
-                    )),
-    
-                    const SizedBox(height: 40),
-    
-                    _buildResendSection(authController),
+                    _buildOtpInput(),
+                    Obx(() {
+                      final msg = authController.otpError.value;
+                      if (msg.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: AppText(
+                          msg,
+                          fontSize: 12.5,
+                          color: Colors.red.shade700,
+                          fontWeight: FontWeight.w500,
+                          textAlign: TextAlign.center,
+                        ),
+                      );
+                    }),
+                    SizedBox(height: size.height * 0.07),
+                    Obx(
+                      () => CustomButton(
+                        text: AppStrings.verify,
+                        isLoading: authController.isLoading.value,
+                        onTap: () {
+                          FocusScope.of(context).unfocus();
+                          _syncOtpToController();
+                          authController.verifyOtp();
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 36),
+                    _buildResendSection(),
                   ],
                 ),
               ),
@@ -141,21 +178,20 @@ class OtpScreen extends StatelessWidget {
     );
   }
 
-
-  Widget _buildOtpInput(BuildContext context, AuthController authController, RxString errorMessage) {
+  Widget _buildOtpInput() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: List.generate(
         4,
         (index) => Container(
-          width: 70,
-          height: 70,
+          width: 68,
+          height: 68,
           decoration: BoxDecoration(
             color: AppColors.white,
             borderRadius: BorderRadius.circular(15),
             border: Border.all(
-              color: AppColors.deepPink.withOpacity(0.3),
-              width: 0.9,
+              color: AppColors.deepPink.withOpacity(0.35),
+              width: 1,
             ),
             boxShadow: [
               BoxShadow(
@@ -167,6 +203,9 @@ class OtpScreen extends StatelessWidget {
           ),
           child: Center(
             child: TextField(
+              controller: _digitControllers[index],
+              focusNode: _focusNodes[index],
+              autofocus: index == 0,
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
               style: GoogleFonts.poppins(
@@ -176,49 +215,17 @@ class OtpScreen extends StatelessWidget {
               ),
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(1),
+                LengthLimitingTextInputFormatter(4),
               ],
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
-                counterText: "",
+                counterText: '',
                 contentPadding: EdgeInsets.zero,
               ),
-              onChanged: (value) {
-                // Clear error when user starts typing
-                if (errorMessage.value.isNotEmpty) {
-                  errorMessage.value = '';
-                }
-                
-                if (value.isNotEmpty) {
-                  if (index < 3) FocusScope.of(context).nextFocus();
-
-                  String currentOtp = authController.otpController.text;
-                  if (currentOtp.length <= index) {
-                    authController.otpController.text = currentOtp + value;
-                  } else {
-                    List<String> chars = currentOtp.split('');
-                    chars[index] = value;
-                    authController.otpController.text = chars.join('');
-                  }
-                  
-                  if (authController.otpController.text.length == 4) {
-                    FocusScope.of(context).unfocus();
-                    errorMessage.value = '';
-                    authController.verifyOtp();
-                  }
-                } else {
-                  if (index > 0) FocusScope.of(context).previousFocus();
-                  String currentOtp = authController.otpController.text;
-                  if (currentOtp.length > index) {
-                    List<String> chars = currentOtp.split('');
-                    chars.removeAt(index);
-                    authController.otpController.text = chars.join('');
-                  }
-                }
-              },
+              onChanged: (value) => _handleDigitChanged(index, value),
             ),
           ),
         ),
@@ -226,9 +233,12 @@ class OtpScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildResendSection(AuthController authController) {
+  Widget _buildResendSection() {
     return Obx(() {
-      final isTimerActive = authController.resendTimerSeconds.value > 0 && !authController.canResendOtp.value;
+      final isTimerActive =
+          authController.resendTimerSeconds.value > 0 &&
+          !authController.canResendOtp.value;
+      final isLoading = authController.isLoading.value;
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -247,10 +257,10 @@ class OtpScreen extends StatelessWidget {
             )
           else
             GestureDetector(
-              onTap: () => authController.resendOtp(),
+              onTap: isLoading ? null : () => authController.resendOtp(),
               child: AppText(
                 AppStrings.resend,
-                color: AppColors.deepPink,
+                color: isLoading ? AppColors.textColorSecondary : AppColors.deepPink,
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
               ),
@@ -265,7 +275,11 @@ class OtpScreen extends StatelessWidget {
       top: 50,
       left: 20,
       child: IconButton(
-        icon: const Icon(Icons.arrow_back_ios_new, size: 20, color: AppColors.black),
+        icon: const Icon(
+          Icons.arrow_back_ios_new,
+          size: 20,
+          color: AppColors.black,
+        ),
         onPressed: () => Get.back(),
       ),
     );

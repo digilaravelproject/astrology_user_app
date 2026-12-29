@@ -17,7 +17,6 @@ class LoginScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final authController = Get.find<AuthController>();
-    final errorMessage = ''.obs;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
@@ -98,44 +97,70 @@ class LoginScreen extends StatelessWidget {
                       const SizedBox(height: 20),
                       
                       // Phone Input
-                      _buildPhoneInput(authController, errorMessage),
-                      
-                      // Error message
-                      Obx(() => errorMessage.value.isNotEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.only(top: 8, left: 20),
-                              child: AppText(
-                                errorMessage.value,
-                                fontSize: 12,
-                                color: Colors.red,
-                                fontWeight: FontWeight.w500,
+                      _buildPhoneInput(authController),
+
+                      // Inline error message
+                      Obx(() {
+                        final msg = authController.loginError.value;
+                        if (msg.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(top: 12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.red.shade200),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline_rounded,
+                                color: Colors.red.shade700,
+                                size: 18,
                               ),
-                            )
-                          : const SizedBox.shrink()),
-                      
-                      const SizedBox(height: 30),
-                      
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: AppText(
+                                  msg,
+                                  fontSize: 12.5,
+                                  color: Colors.red.shade800,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+
+                      const SizedBox(height: 24),
+
                       // Send OTP Button
-                      Obx(() => CustomButton(
-                        text: AppStrings.sendOtp,
-                        isLoading: authController.isLoading.value,
-                        onTap: () {
-                          // Validate mobile number before proceeding
-                          if (authController.mobileController.text.isEmpty) {
-                            errorMessage.value = AppStrings.pleaseEnterMobile;
-                            return;
-                          }
-                          
-                          if (authController.mobileController.text.length != 10) {
-                            errorMessage.value = AppStrings.enterValidMobile;
-                            return;
-                          }
-                          
-                          // Clear error and proceed
-                          errorMessage.value = '';
-                          authController.login();
-                        },
-                      )),
+                      Obx(() {
+                        final cooldown =
+                            authController.sendOtpCooldownSeconds.value;
+                        final isBusy = authController.isLoading.value;
+                        return CustomButton(
+                          text:
+                              cooldown > 0
+                                  ? 'Wait ${cooldown}s'
+                                  : AppStrings.sendOtp,
+                          isLoading: isBusy,
+                          backgroundColor: cooldown > 0 ? Colors.grey.shade400 : null,
+                          onTap:
+                              cooldown > 0 || isBusy
+                                  ? null
+                                  : () {
+                                    FocusScope.of(context).unfocus();
+                                    authController.login();
+                                  },
+                        );
+                      }),
                       
                       const SizedBox(height: 15),
 
@@ -193,7 +218,7 @@ class LoginScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildPhoneInput(AuthController authController, RxString errorMessage) {
+  Widget _buildPhoneInput(AuthController authController) {
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: 20),
@@ -212,15 +237,17 @@ class LoginScreen extends StatelessWidget {
                 child: TextFormField(
                   controller: authController.mobileController,
                   keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(10),
                   ],
                   onChanged: (value) {
-                    // Clear error when user starts typing
-                    if (errorMessage.value.isNotEmpty) {
-                      errorMessage.value = '';
-                    }
+                    authController.clearLoginError();
+                  },
+                  onFieldSubmitted: (_) {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    authController.login();
                   },
                   style: GoogleFonts.poppins(
                     fontSize: 14,

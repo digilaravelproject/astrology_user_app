@@ -51,6 +51,8 @@ class AuthController extends GetxController {
 
 
   final isLoading = false.obs;
+  final loginError = ''.obs;
+  final otpError = ''.obs;
   final currentMobile = ''.obs;
   Rx<UserModel?> currentUser = Rx<UserModel?>(null);
 
@@ -63,6 +65,68 @@ class AuthController extends GetxController {
   Timer? _resendTimer;
   final resendTimerSeconds = 30.obs;
   final canResendOtp = false.obs;
+
+  Timer? _sendOtpCooldownTimer;
+  final sendOtpCooldownSeconds = 0.obs;
+
+  void startSendOtpCooldown(int seconds) {
+    _sendOtpCooldownTimer?.cancel();
+    sendOtpCooldownSeconds.value = seconds;
+    _sendOtpCooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (sendOtpCooldownSeconds.value > 0) {
+        sendOtpCooldownSeconds.value--;
+        if (sendOtpCooldownSeconds.value > 0) {
+          loginError.value =
+              'Please wait ${sendOtpCooldownSeconds.value} seconds before requesting a new OTP.';
+        } else {
+          loginError.value = '';
+        }
+      } else {
+        timer.cancel();
+      }
+    });
+  }
+
+  int? _extractWaitSeconds(String message) {
+    final match = RegExp(r'(\d+)\s*(?:second|sec|s)\b', caseSensitive: false)
+        .firstMatch(message);
+    if (match != null) {
+      return int.tryParse(match.group(1) ?? '');
+    }
+    return null;
+  }
+
+  String _friendlyAuthError(String raw, {int? waitSeconds}) {
+    final cleaned = raw.replaceAll('Exception: ', '').trim();
+    final lower = cleaned.toLowerCase();
+
+    if (waitSeconds != null && waitSeconds > 0) {
+      return 'Too many attempts. Please wait $waitSeconds seconds and try again.';
+    }
+    if (lower.contains('too many') || lower.contains('429')) {
+      return 'Too many OTP requests. Please wait a moment and try again.';
+    }
+    if (lower.contains('no internet') || lower.contains('connection error') || lower.contains('socket')) {
+      return 'No internet connection. Please check your network and try again.';
+    }
+    if (lower.contains('timeout')) {
+      return 'The server is taking too long to respond. Please try again.';
+    }
+    if (lower.contains('failed after retries') || lower.contains('bad response') || lower.contains('dioexception')) {
+      return 'We could not reach the server right now. Please try again.';
+    }
+    if (lower.contains('server error')) {
+      return 'Something went wrong on our side. Please try again shortly.';
+    }
+    if (cleaned.isEmpty || lower == 'something went wrong') {
+      return 'Unable to complete your request. Please try again.';
+    }
+    return cleaned;
+  }
+
+  void clearLoginError() {
+    if (loginError.value.isNotEmpty) loginError.value = '';
+  }
 
   void startResendTimer() {
     _resendTimer?.cancel();
@@ -91,6 +155,7 @@ class AuthController extends GetxController {
   @override
   void onClose() {
     _resendTimer?.cancel();
+    _sendOtpCooldownTimer?.cancel();
     super.onClose();
   }
 
@@ -132,30 +197,48 @@ class AuthController extends GetxController {
   }
 
   Future<void> login() async {
-    print('Login called for Send OTP');
-    
+    if (sendOtpCooldownSeconds.value > 0) {
+      loginError.value =
+          'Please wait ${sendOtpCooldownSeconds.value} seconds before requesting a new OTP.';
+      return;
+    }
+
+    final mobile = mobileController.text.trim();
+    if (mobile.isEmpty) {
+      loginError.value = 'Please enter mobile number';
+      return;
+    }
+    if (mobile.length != 10 || !RegExp(r'^[0-9]+$').hasMatch(mobile)) {
+      loginError.value = 'Please enter valid 10-digit mobile number';
+      return;
+    }
+
+    clearLoginError();
+
     try {
       isLoading.value = true;
-      
-      final mobile = mobileController.text.trim();
+
       final responseModel = await _sendOtpUseCase.execute(mobile);
 
       if (responseModel != null) {
         currentMobile.value = mobile;
+        otpError.value = '';
+        otpController.clear();
         startResendTimer();
-        print('Navigating to OTP Screen');
         Get.toNamed(RouteHelper.getOtpRoute());
         Future.delayed(const Duration(milliseconds: 300), () {
           CustomSnackbar.showSuccess('OTP sent successfully');
         });
       } else {
-        CustomSnackbar.showError('Failed to send OTP. Please try again.');
+        loginError.value = 'Failed to send OTP. Please try again.';
       }
-      
     } catch (e) {
-      print('Login error: $e');
       final errorMsg = e.toString().replaceAll('Exception: ', '');
-      CustomSnackbar.showError(errorMsg.isNotEmpty ? errorMsg : 'An error occurred. Please try again.');
+      final waitSec = _extractWaitSeconds(errorMsg);
+      if (waitSec != null && waitSec > 0) {
+        startSendOtpCooldown(waitSec);
+      }
+      loginError.value = _friendlyAuthError(errorMsg, waitSeconds: waitSec);
     } finally {
       isLoading.value = false;
     }
@@ -163,38 +246,51 @@ class AuthController extends GetxController {
 
   Future<void> resendOtp() async {
     if (!canResendOtp.value && resendTimerSeconds.value > 0) return;
-    print('Resend OTP called');
-    
+
     try {
       isLoading.value = true;
-      
+      otpError.value = '';
+
       final responseModel = await _resendOtpUseCase.execute(currentMobile.value);
 
       if (responseModel != null) {
         CustomSnackbar.showSuccess('OTP resent successfully');
         startResendTimer();
       } else {
-        CustomSnackbar.showError('Failed to resend OTP. Please try again.');
+        otpError.value = 'Failed to resend OTP. Please try again.';
       }
-      
     } catch (e) {
-      print('Resend OTP error: $e');
       final errorMsg = e.toString().replaceAll('Exception: ', '');
-      CustomSnackbar.showError(errorMsg.isNotEmpty ? errorMsg : 'An error occurred. Please try again.');
+      final waitSec = _extractWaitSeconds(errorMsg);
+      if (waitSec != null && waitSec > 0) {
+        _resendTimer?.cancel();
+        resendTimerSeconds.value = waitSec;
+        canResendOtp.value = false;
+        _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (resendTimerSeconds.value > 0) {
+            resendTimerSeconds.value--;
+          } else {
+            canResendOtp.value = true;
+            timer.cancel();
+          }
+        });
+      }
+      otpError.value = _friendlyAuthError(errorMsg, waitSeconds: waitSec);
     } finally {
       isLoading.value = false;
     }
   }
 
   Future<void> verifyOtp() async {
-    if (otpController.text.isEmpty) {
-      CustomSnackbar.showError('Please enter OTP');
+    if (otpController.text.trim().length != 4) {
+      otpError.value = 'Please enter valid 4-digit OTP';
       return;
     }
 
     try {
       isLoading.value = true;
-      
+      otpError.value = '';
+
       final user = await _verifyOtpUseCase.execute(
         currentMobile.value, // populated from login() or signup()
         otpController.text.trim(),
@@ -203,10 +299,10 @@ class AuthController extends GetxController {
       if (user != null) {
         currentUser.value = user;
         otpController.clear();
+        _resendTimer?.cancel();
 
         CustomSnackbar.showSuccess('OTP Verified!');
-        //Get.offAllNamed(RouteHelper.getRegistrationSuccessRoute());
-        
+
         if (user.profileCompleted == true) {
           Get.find<WebSocketService>().connect(isExplicitUserLogin: true);
           FCMNotificationService.registerDeviceToken(null);
@@ -218,18 +314,15 @@ class AuthController extends GetxController {
                 : RouteHelper.getPermissionRoute(),
           );
         } else {
-          // Still connect if they successfully logged in, even if profile is pending
           Get.find<WebSocketService>().connect(isExplicitUserLogin: true);
           FCMNotificationService.registerDeviceToken(null);
           Get.offAllNamed(RouteHelper.getRegistrationSuccessRoute());
         }
       } else {
-        CustomSnackbar.showError('Invalid OTP or Verification Failed.');
+        otpError.value = 'Invalid OTP or Verification Failed.';
       }
     } catch (e) {
-      print('OTP Verification error: $e');
-      final errorMsg = e.toString().replaceAll('Exception: ', '');
-      CustomSnackbar.showError(errorMsg.isNotEmpty ? errorMsg : 'An error occurred during verification.');
+      otpError.value = _friendlyAuthError(e.toString());
     } finally {
       isLoading.value = false;
     }
