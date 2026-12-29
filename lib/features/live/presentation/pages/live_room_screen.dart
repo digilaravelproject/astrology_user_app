@@ -249,12 +249,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   bool _isConnectingLiveKit = false;
+  bool _connectFailed = false;
+  int _initialConnectRetries = 0;
+  Timer? _initialConnectRetryTimer;
+  static const int _maxInitialConnectRetries = 3;
+
+  void _scheduleInitialConnectRetry(int sessionId) {
+    if (_isDisposing || _intentionalDisconnect || !mounted) return;
+    if (_initialConnectRetries >= _maxInitialConnectRetries) {
+      if (mounted) {
+        setState(() => _connectFailed = true);
+      }
+      return;
+    }
+    _initialConnectRetries++;
+    final delaySec = _initialConnectRetries;
+    _initialConnectRetryTimer?.cancel();
+    _initialConnectRetryTimer = Timer(Duration(seconds: delaySec), () {
+      if (_isDisposing || _intentionalDisconnect || !mounted) return;
+      if (!_isLiveKitConnected && !_isConnectingLiveKit) {
+        unawaited(_connectLiveKit(sessionId));
+      }
+    });
+  }
 
   Future<void> _connectLiveKit(int sessionId) async {
     if (_isLiveKitConnected || _isConnectingLiveKit || _isDisposing) return;
     _isConnectingLiveKit = true;
     _intentionalDisconnect = false;
-    
+    if (mounted && _connectFailed) {
+      setState(() => _connectFailed = false);
+    }
+
     try {
       if (_room != null) {
         try {
@@ -265,24 +291,169 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         }
         _room = null;
       }
-      
+
       final watchData = await _liveController.watchLiveSession(sessionId);
       if (watchData == null) {
-        debugPrint('[LIVE] Watch data is null. Astrologer might not be broadcasting yet.');
+        debugPrint('[LIVE] Watch data is null. Retrying...');
+        _scheduleInitialConnectRetry(sessionId);
         return;
       }
-      
+
       final String wsUrl = watchData['livekit_ws_url'] ?? '';
       final String token = watchData['token'] ?? '';
-      
+
       if (wsUrl.isEmpty || token.isEmpty) {
-        debugPrint('[LIVE] wsUrl or token is empty');
+        debugPrint('[LIVE] wsUrl or token is empty. Retrying...');
+        _scheduleInitialConnectRetry(sessionId);
         return;
       }
-      
+
       debugPrint('[LIVE] Connecting to LiveKit room: $wsUrl');
-      final room = Room();
-      
+      final room = Room(
+        roomOptions: const RoomOptions(
+          adaptiveStream: true,
+          dynacast: true,
+        ),
+      );
+
+      // Attach ALL listeners BEFORE room.connect() so zero track events are ever missed
+      final listener = room.createListener();
+      listener.on<TrackPublishedEvent>((event) async {
+        final isRemote = event.participant.identity != room.localParticipant?.identity;
+        if (!isRemote) return;
+        if (event.publication.kind == TrackType.AUDIO) {
+          try {
+            if (_isSpeakerMuted || _hasActiveCall()) {
+              await event.publication.unsubscribe();
+            } else {
+              await event.publication.subscribe();
+              _liveController.isAudioOn.value = !event.publication.muted;
+            }
+          } catch (e) {
+            debugPrint('[LIVE] Error subscribing to newly published audio track: $e');
+          }
+        } else if (event.publication.kind == TrackType.VIDEO) {
+          try {
+            if (!event.publication.subscribed) {
+              await event.publication.subscribe();
+            }
+            if (event.publication.track is VideoTrack && mounted) {
+              setState(() {
+                _remoteVideoTrack = event.publication.track as VideoTrack?;
+              });
+            }
+          } catch (e) {
+            debugPrint('[LIVE] Error subscribing to newly published video track: $e');
+          }
+        }
+      });
+
+      listener.on<TrackSubscribedEvent>((event) async {
+        if (event.track is VideoTrack && mounted) {
+          setState(() {
+            _remoteVideoTrack = event.track as VideoTrack?;
+            _connectFailed = false;
+          });
+        } else if (event.track is AudioTrack) {
+          if (_isSpeakerMuted || _hasActiveCall()) {
+            await event.publication.unsubscribe();
+          } else {
+            _liveController.isAudioOn.value = !event.publication.muted;
+            try {
+              await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+            } catch (_) {}
+          }
+        }
+      });
+
+      listener.on<TrackMutedEvent>((event) {
+        if (event.participant.identity != room.localParticipant?.identity &&
+            event.publication.kind == TrackType.AUDIO) {
+          _liveController.isAudioOn.value = false;
+        }
+      });
+
+      listener.on<TrackUnmutedEvent>((event) async {
+        if (event.participant.identity != room.localParticipant?.identity &&
+            event.publication.kind == TrackType.AUDIO) {
+          _liveController.isAudioOn.value = true;
+          if (!_isSpeakerMuted && !_hasActiveCall()) {
+            try {
+              await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
+            } catch (_) {}
+          }
+        }
+      });
+
+      listener.on<TrackUnsubscribedEvent>((event) {
+        if (event.track == _remoteVideoTrack && mounted) {
+          setState(() {
+            _remoteVideoTrack = null;
+          });
+        }
+      });
+
+      listener.on<RoomReconnectingEvent>((event) {
+        if (_isDisposing) return;
+        _startReconnectGraceTimer();
+        if (mounted) setState(() => _isReconnecting = true);
+        AudioDebugLogger.instance.logAsync(
+          'LiveKit',
+          'reconnecting',
+          extra: {'sessionId': widget.sessionId},
+        );
+      });
+
+      listener.on<RoomReconnectedEvent>((event) async {
+        _clearReconnectState();
+        AudioDebugLogger.instance.logAsync(
+          'LiveKit',
+          'reconnected',
+          extra: {'sessionId': widget.sessionId},
+        );
+        for (var participant in room.remoteParticipants.values) {
+          for (var pub in participant.audioTrackPublications) {
+            try {
+              if (_isSpeakerMuted || _hasActiveCall()) {
+                await pub.unsubscribe();
+              } else {
+                await pub.subscribe();
+                _liveController.isAudioOn.value = !pub.muted;
+              }
+            } catch (e) {
+              debugPrint('[LIVE] Error restoring audio subscription on reconnect: $e');
+            }
+          }
+          for (var pub in participant.videoTrackPublications) {
+            try {
+              if (!pub.subscribed) {
+                await pub.subscribe();
+              }
+              if (pub.track is VideoTrack && mounted) {
+                setState(() {
+                  _remoteVideoTrack = pub.track as VideoTrack?;
+                });
+              }
+            } catch (e) {
+              debugPrint('[LIVE] Error restoring video subscription on reconnect: $e');
+            }
+          }
+        }
+      });
+
+      listener.on<RoomDisconnectedEvent>((event) {
+        if (_room != room) return;
+        debugPrint('[LIVE] LiveKit room disconnected');
+        if (!_isDisposing &&
+            !_intentionalDisconnect &&
+            (_liveController.currentSession.value?.isBroadcasting ?? false)) {
+          _scheduleIdempotentReconnect();
+        } else {
+          _clearReconnectState();
+          _disconnectLiveKit();
+        }
+      });
+
       List<RTCIceServer> iceServers = [];
       try {
         final apiClient = Get.find<ApiClient>();
@@ -317,19 +488,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         ];
       }
 
-      await room.connect(
-        wsUrl,
-        token,
-        connectOptions: ConnectOptions(
-          rtcConfiguration: RTCConfiguration(iceServers: iceServers),
-        ),
-        roomOptions: const RoomOptions(
-          adaptiveStream: true,
-          dynacast: true,
-        ),
-      );
-      
+      await room
+          .connect(
+            wsUrl,
+            token,
+            connectOptions: ConnectOptions(
+              rtcConfiguration: RTCConfiguration(iceServers: iceServers),
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+
       _room = room;
+      _initialConnectRetries = 0;
+      _initialConnectRetryTimer?.cancel();
+      _initialConnectRetryTimer = null;
+
       // Ensure speakerphone is on after everything is setup (unless an active call controls audio routing)
       if (!_hasActiveCall()) {
         AudioDebugLogger.instance.cancelPendingSessionCheck();
@@ -347,144 +520,44 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       if (mounted) {
         setState(() {
           _isLiveKitConnected = true;
+          _connectFailed = false;
         });
         _clearReconnectState();
       }
-      
-      // Find already subscribed tracks and apply speaker mute status
+
+      // Explicitly subscribe to all existing remote audio & video tracks
       for (var participant in room.remoteParticipants.values) {
         for (var trackPublication in participant.audioTrackPublications) {
-          if (_isSpeakerMuted || _hasActiveCall()) {
-            await trackPublication.unsubscribe();
-          } else {
-            await trackPublication.subscribe();
-            _liveController.isAudioOn.value = !trackPublication.muted;
+          try {
+            if (_isSpeakerMuted || _hasActiveCall()) {
+              await trackPublication.unsubscribe();
+            } else {
+              await trackPublication.subscribe();
+              _liveController.isAudioOn.value = !trackPublication.muted;
+            }
+          } catch (e) {
+            debugPrint('[LIVE] Error syncing existing audio track: $e');
           }
         }
         for (var trackPublication in participant.videoTrackPublications) {
-          if (trackPublication.subscribed && trackPublication.track != null) {
-            if (mounted) {
+          try {
+            if (!trackPublication.subscribed) {
+              await trackPublication.subscribe();
+            }
+            if (trackPublication.track is VideoTrack && mounted) {
               setState(() {
                 _remoteVideoTrack = trackPublication.track as VideoTrack?;
               });
             }
+          } catch (e) {
+            debugPrint('[LIVE] Error syncing existing video track: $e');
           }
         }
       }
-      
-      // Listen to events
-      final listener = room.createListener();
-      listener.on<TrackPublishedEvent>((event) async {
-        if (event.participant != room.localParticipant &&
-            event.publication.kind == TrackType.AUDIO) {
-          try {
-            if (_isSpeakerMuted || _hasActiveCall()) {
-              await event.publication.unsubscribe();
-            } else {
-              await event.publication.subscribe();
-              _liveController.isAudioOn.value = !event.publication.muted;
-            }
-          } catch (e) {
-            debugPrint('[LIVE] Error subscribing to newly published audio track: $e');
-          }
-        }
-      });
-
-      listener.on<TrackSubscribedEvent>((event) async {
-        if (event.track is VideoTrack && mounted) {
-          setState(() {
-            _remoteVideoTrack = event.track as VideoTrack?;
-          });
-        } else if (event.track is AudioTrack) {
-          if (_isSpeakerMuted || _hasActiveCall()) {
-            await event.publication.unsubscribe();
-          } else {
-            _liveController.isAudioOn.value = !event.publication.muted;
-            try {
-              await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
-            } catch (_) {}
-          }
-        }
-      });
-
-      listener.on<TrackMutedEvent>((event) {
-        if (event.participant != room.localParticipant &&
-            event.publication.kind == TrackType.AUDIO) {
-          _liveController.isAudioOn.value = false;
-        }
-      });
-
-      listener.on<TrackUnmutedEvent>((event) async {
-        if (event.participant != room.localParticipant &&
-            event.publication.kind == TrackType.AUDIO) {
-          _liveController.isAudioOn.value = true;
-          if (!_isSpeakerMuted && !_hasActiveCall()) {
-            try {
-              await AudioManager.instance.setSpeakerOutputPreferred(true, force: true);
-            } catch (_) {}
-          }
-        }
-      });
-      
-      listener.on<TrackUnsubscribedEvent>((event) {
-        if (event.track == _remoteVideoTrack && mounted) {
-          setState(() {
-            _remoteVideoTrack = null;
-          });
-        }
-      });
-      
-      listener.on<RoomReconnectingEvent>((event) {
-        if (_isDisposing) return;
-        _startReconnectGraceTimer();
-        if (mounted) setState(() => _isReconnecting = true);
-        AudioDebugLogger.instance.logAsync(
-          'LiveKit',
-          'reconnecting',
-          extra: {'sessionId': widget.sessionId},
-        );
-      });
-
-      listener.on<RoomReconnectedEvent>((event) async {
-        _clearReconnectState();
-        AudioDebugLogger.instance.logAsync(
-          'LiveKit',
-          'reconnected',
-          extra: {'sessionId': widget.sessionId},
-        );
-        for (var participant in room.remoteParticipants.values) {
-          for (var pub in participant.audioTrackPublications) {
-            try {
-              if (_isSpeakerMuted ||
-                  !_liveController.isAudioOn.value ||
-                  _hasActiveCall()) {
-                await pub.unsubscribe();
-              } else {
-                await pub.subscribe();
-              }
-            } catch (e) {
-              debugPrint('[LIVE] Error restoring audio subscription on reconnect: $e');
-            }
-          }
-        }
-      });
-
-      listener.on<RoomDisconnectedEvent>((event) {
-        if (_room != room) return;
-        debugPrint('[LIVE] LiveKit room disconnected');
-        if (!_isDisposing &&
-            !_intentionalDisconnect &&
-            (_liveController.currentSession.value?.isBroadcasting ?? false)) {
-          _scheduleIdempotentReconnect();
-        } else {
-          _clearReconnectState();
-          _disconnectLiveKit();
-        }
-      });
-      
     } catch (e) {
       debugPrint('[LIVE] LiveKit connection error: $e');
       await _disconnectLiveKit();
+      _scheduleInitialConnectRetry(sessionId);
     } finally {
       _isConnectingLiveKit = false;
     }
@@ -587,6 +660,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _intentionalDisconnect = true;
     _reconnectGraceTimer?.cancel();
     _reconnectRetryTimer?.cancel();
+    _initialConnectRetryTimer?.cancel();
     _sessionWorker?.dispose();
     _mediaWorker?.dispose();
     _commentWorker?.dispose();
@@ -941,34 +1015,50 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                           ),
                                         ),
                                         const SizedBox(height: 16),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                                          decoration: BoxDecoration(
-                                            color: Colors.black.withOpacity(0.55),
-                                            borderRadius: BorderRadius.circular(20),
-                                            border: Border.all(color: Colors.white.withOpacity(0.18)),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: 13,
-                                                height: 13,
-                                                child: CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
-                                                ),
+                                        GestureDetector(
+                                          onTap: _connectFailed
+                                              ? () {
+                                                  _initialConnectRetries = 0;
+                                                  setState(() => _connectFailed = false);
+                                                  unawaited(_connectLiveKit(widget.sessionId));
+                                                }
+                                              : null,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withOpacity(0.55),
+                                              borderRadius: BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: _connectFailed
+                                                    ? Colors.amber.withOpacity(0.7)
+                                                    : Colors.white.withOpacity(0.18),
                                               ),
-                                              SizedBox(width: 8),
-                                              Text(
-                                                'Connecting to live...',
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w500,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (_connectFailed)
+                                                  const Icon(Icons.refresh_rounded, color: Colors.amber, size: 14)
+                                                else
+                                                  const SizedBox(
+                                                    width: 13,
+                                                    height: 13,
+                                                    child: CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                                                    ),
+                                                  ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  _connectFailed ? 'Tap to retry' : 'Connecting to live...',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ],
