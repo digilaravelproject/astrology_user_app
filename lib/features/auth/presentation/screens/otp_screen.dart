@@ -154,17 +154,23 @@ class _OtpScreenState extends State<OtpScreen> {
                       );
                     }),
                     SizedBox(height: size.height * 0.07),
-                    Obx(
-                      () => CustomButton(
+                    Obx(() {
+                      final isBusy =
+                          authController.isVerifyingOtp.value ||
+                          authController.isLoading.value;
+                      return CustomButton(
                         text: AppStrings.verify,
-                        isLoading: authController.isLoading.value,
-                        onTap: () {
-                          FocusScope.of(context).unfocus();
-                          _syncOtpToController();
-                          authController.verifyOtp();
-                        },
-                      ),
-                    ),
+                        isLoading: isBusy,
+                        onTap:
+                            isBusy
+                                ? null
+                                : () {
+                                  FocusScope.of(context).unfocus();
+                                  _syncOtpToController();
+                                  authController.verifyOtp();
+                                },
+                      );
+                    }),
                     const SizedBox(height: 36),
                     _buildResendSection(),
                   ],
