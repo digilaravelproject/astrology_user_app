@@ -98,7 +98,7 @@ class RemedyGrid extends StatelessWidget {
             
             // Grid
             SizedBox(
-              height: 155,
+              height: 160,
               child: ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 scrollDirection: Axis.horizontal,
@@ -116,7 +116,7 @@ class RemedyGrid extends StatelessWidget {
                       ));
                     },
                     child: Container(
-                      width: 115,
+                      width: 156,
                       margin: const EdgeInsets.symmetric(horizontal: 4),
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -137,11 +137,16 @@ class RemedyGrid extends StatelessWidget {
                               topLeft: Radius.circular(12),
                               topRight: Radius.circular(12),
                             ),
-                            child: CustomImageWidget(
-                              imagePath: imageUrl,
-                              height: 95,
+                            child: Container(
+                              color: const Color(0xFFFDF8F2),
                               width: double.infinity,
-                              fit: BoxFit.cover,
+                              height: 92,
+                              child: CustomImageWidget(
+                                imagePath: imageUrl,
+                                width: double.infinity,
+                                height: 92,
+                                fit: BoxFit.contain,
+                              ),
                             ),
                           ),
                           const Spacer(),

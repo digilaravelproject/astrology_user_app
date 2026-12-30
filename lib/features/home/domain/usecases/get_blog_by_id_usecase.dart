@@ -6,14 +6,17 @@ class GetBlogByIdUseCase {
 
   GetBlogByIdUseCase(this._blogService);
 
-  Future<BlogModel?> execute(int id) async {
-    final response = await _blogService.getBlogById(id);
+  /// Fetch blog detail by slug ONLY (numeric IDs return 404).
+  Future<BlogModel?> execute(String slug) async {
+    final response = await _blogService.getBlogBySlug(slug);
 
-    if (response.isSuccess && response.body != null) {
+    if (response.isSuccess && response.body is Map) {
       try {
-        final Map<String, dynamic> bodyMap = response.body as Map<String, dynamic>;
-        final Map<String, dynamic> blogJson = bodyMap['blog'] as Map<String, dynamic>;
-        return BlogModel.fromJson(blogJson);
+        final bodyMap = Map<String, dynamic>.from(response.body as Map);
+        final rawBlog = bodyMap['blog'] ?? bodyMap;
+        if (rawBlog is Map) {
+          return BlogModel.fromJson(Map<String, dynamic>.from(rawBlog));
+        }
       } catch (e) {
         print('Error parsing blog detail: $e');
       }

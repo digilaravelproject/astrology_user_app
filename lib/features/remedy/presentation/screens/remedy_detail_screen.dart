@@ -73,17 +73,23 @@ class _RemedyDetailScreenState extends State<RemedyDetailScreen> {
                     children: [
                       const SizedBox(height: 10),
 
-                      // Image Header
+                      // Image Header (preserve full aspect ratio without cropping/stretching)
                       if (widget.imageUrl.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
-                            child: CustomImageWidget(
-                              imagePath: widget.imageUrl,
+                            child: Container(
                               width: double.infinity,
-                              height: 200,
-                              fit: BoxFit.cover,
+                              color: const Color(0xFFFDF8F2),
+                              child: AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: CustomImageWidget(
+                                  imagePath: widget.imageUrl,
+                                  width: double.infinity,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
                             ),
                           ),
                         ),

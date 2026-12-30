@@ -65,13 +65,16 @@ class RemedyListScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   child: Stack(
                     children: [
-                      // Full Card Image
+                      // Full Card Image (avoid cropping/stretching embedded text)
                       Positioned.fill(
-                        child: CustomImageWidget(
-                          imagePath: imageUrl,
-                          width: double.infinity,
-                          height: double.infinity,
-                          fit: BoxFit.cover,
+                        child: Container(
+                          color: const Color(0xFFFDF8F2),
+                          child: CustomImageWidget(
+                            imagePath: imageUrl,
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.contain,
+                          ),
                         ),
                       ),
                       // Smooth Bottom Dark Gradient Overlay

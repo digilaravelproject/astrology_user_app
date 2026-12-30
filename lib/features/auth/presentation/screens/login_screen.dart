@@ -162,31 +162,7 @@ class LoginScreen extends StatelessWidget {
                         );
                       }),
                       
-                      const SizedBox(height: 15),
-
-                      // OR with lines
-                      Row(
-                        children: [
-                          const Expanded(child: Divider(thickness: 1, color: Colors.black12)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: AppText(
-                              AppStrings.or,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.black26,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                          const Expanded(child: Divider(thickness: 1, color: Colors.black12)),
-                        ],
-                      ),
-                      
-                      const SizedBox(height: 15),
-                      
-                      // Continue with Google Button
-                      _buildGoogleButton(),
-                      
+                      // Google sign-in temporarily hidden until implemented
                       const SizedBox(height: 30),
                       
                       // Bottom Features
